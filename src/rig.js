@@ -59,30 +59,32 @@ export function bindHero(a){
        if(v<.22)blend(a.hip,.82*smooth(1-v/.22))
        else blend(panel.hem,smooth((v-.34)/.46))
      }else if(parent===a.body){
-       if(p.y<.085)blend(a.hip,.65*smooth((.085-p.y)/.09))
-       if(p.y>.155)blend(a.chest,.65*smooth((p.y-.155)/.12))
+       if(p.y<.09)blend(a.hip,.68*smooth((.09-p.y)/.095))
+       if(p.y>.15)blend(a.chest,.68*smooth((p.y-.15)/.125))
      }else if(parent===a.chest){
-       if(p.y<.075)blend(a.body,.55*smooth((.075-p.y)/.1))
-       if(p.y>.27)blend(neck,.72*smooth((p.y-.27)/.085))
-       if(Math.abs(p.x)>.12&&p.y>.11&&p.y<.265)blend(limbs[p.x<0?0:1].clav,.65*smooth((Math.abs(p.x)-.12)/.11))
+       if(p.y<.08)blend(a.body,.58*smooth((.08-p.y)/.105))
+       if(p.y>.312){primary=neck;blend(a.head,.85*smooth((p.y-.312)/.052))}
+       else if(p.y>.242)blend(neck,.82*smooth((p.y-.242)/.072))
+       if(Math.abs(p.x)>.11&&p.y>.105&&p.y<.265)blend(limbs[p.x<0?0:1].clav,.7*smooth((Math.abs(p.x)-.11)/.11))
      }else if(l){
        const y=-p.y
        if(parent===l.arm||parent===l.thigh){
          const arm=parent===l.arm,len=arm?.325:.445
-         if(y<.105)blend(arm?l.clav:a.hip,.48*smooth((.105-y)/.145))
-         if(y>len-.085)blend(arm?l.fore:l.shin,.47*smooth((y-len+.085)/.103))
+         if(y<(arm?.098:.115))blend(arm?l.clav:a.hip,(arm?.52:.54)*smooth(((arm?.098:.115)-y)/(arm?.138:.155)))
+         if(y>len-.092)blend(arm?l.fore:l.shin,.48*smooth((y-len+.092)/.112))
        }else if(parent===l.fore||parent===l.shin){
          const arm=parent===l.fore,len=arm?.295:.435
-         if(y<.065)blend(arm?l.arm:l.thigh,.44*smooth((.065-y)/.084))
-         if(y>len-.05)blend(arm?l.hand:l.foot,.36*smooth((y-len+.05)/.066))
-       }else if(parent===l.foot)blend(l.toe,smooth((p.z-.05)/.075))
+         const rigidKnee=!arm&&p.z>.042&&y<.045
+         if(!rigidKnee&&y<.072)blend(arm?l.arm:l.thigh,.46*smooth((.072-y)/.092))
+         if(y>len-.052)blend(arm?l.hand:l.foot,.38*smooth((y-len+.052)/.068))
+       }else if(parent===l.foot)blend(l.toe,smooth((p.z-.068)/.082))
        else if(parent===l.hand){
          if(y>.063&&p.z<.039){
            const finger=l.digits[clamp(Math.round((.028-p.z)/.019),0,3)]
            if(y<.079)blend(finger[0],smooth((y-.063)/.016))
-           else{primary=finger[y>.099?1:0];blend(finger[y>.099?2:1],smooth(y>.099?(y-.099)/.006:(y-.079)/.019))}
-         }else if(p.z>.033&&p.x*l.s<-.01){
-           primary=l.digits[4][0];blend(l.digits[4][y>.06?2:1],smooth((y-.038)/.025))
+           else{primary=finger[y>.096?1:0];blend(finger[y>.096?2:1],smooth(y>.096?(y-.096)/.009:(y-.079)/.017))}
+         }else if(p.z>.03&&p.x*l.s<-.01){
+           primary=l.digits[4][0];blend(l.digits[4][y>.056?2:1],smooth((y-.034)/.024))
          }
        }
      }

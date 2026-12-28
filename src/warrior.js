@@ -6,6 +6,8 @@ import {
   group,
   metal,
   glow,
+  mesh,
+  geo,
   ball,
   box,
   cyl,
@@ -18,11 +20,857 @@ import {
 } from './mesh.js'
 
 // ============================================================================
-// 《霜渡》真人比例武侠建模 (7.7-Head Athletic Human Proportions + Articulated Spine)
+// 《霜渡》真人比例武侠建模 (AGY-01 写实沈砚样板 + 兼容敌人基线)
 // 100% compatible with original warrior(type) return contract & export.js GLTF
 // ============================================================================
 import {bindHero} from './rig.js'
+
+// Asymmetric anatomical lofting helper:
+// Each row is [y, rx, zFront, zBack, ox=0, oz=0, opts={}]
+// opts supports: spine (back furrow), chest (front groove), flatFront, flatBack, pleats, pinchX
+function sculpt(p, c, rows, n = 18) {
+  const v = [],
+    idx = []
+  for (let r = 0; r < rows.length; r++) {
+    const [y, rx, zf, zb = zf, ox = 0, oz = 0, o = null] = rows[r]
+    for (let i = 0; i < n; i++) {
+      const t = (i * TAU) / n
+      const sn = Math.sin(t),
+        cs = Math.cos(t)
+      let x = rx * sn
+      let z = (cs >= 0 ? zf : zb) * cs
+      if (o) {
+        if (o.spine && cs < -0.2) {
+          const bk = (-cs - 0.2) / 0.8
+          // Subtle scapular / gluteal fullness beside a central spinal furrow
+          const furrow = Math.exp(-Math.pow(sn * 3.4, 2))
+          const mound = Math.exp(-Math.pow((Math.abs(sn) - 0.52) * 3.2, 2))
+          z += o.spine * bk * (furrow * 0.9 - mound * 0.48)
+        }
+        if (o.chest && cs > 0.25) {
+          const fr = (cs - 0.25) / 0.75
+          const stern = Math.exp(-Math.pow(sn * 4.0, 2))
+          const pec = Math.exp(-Math.pow((Math.abs(sn) - 0.5) * 3.2, 2))
+          z += o.chest * fr * (pec * 0.7 - stern * 0.45)
+        }
+        if (o.flatFront && cs > 0.35) {
+          z -= o.flatFront * Math.pow((cs - 0.35) / 0.65, 1.5)
+        }
+        if (o.pleats) {
+          const wave = Math.sin(t * (o.pleatFreq || 8)) * o.pleats
+          x += sn * wave
+          z += cs * wave * 0.85
+        }
+        if (o.square && Math.abs(sn) > 0.3 && Math.abs(cs) > 0.3) {
+          const sq = 1 + o.square * Math.pow(Math.abs(sn * cs), 1.4)
+          x *= sq
+          z *= sq
+        }
+      }
+      const k = v.length
+      const l = i === n - 1 ? k - n + 1 : k + 1
+      v.push([ox + x, y, oz + z])
+      if (r > 0) idx.push(k - n, l - n, l, k - n, l, k)
+    }
+  }
+  const k = v.length - n
+  for (let i = 1; i < n - 1; i++) idx.push(0, i, i + 1, k, k + i + 1, k + i)
+  return mesh(p, geo(v, idx), c)
+}
+
+function sheen(c, shininess = 18, spec = 0x453e38) {
+  return new T.MeshPhongMaterial({ color: c, specular: spec, shininess, side: T.FrontSide })
+}
+
+function buildShenYan() {
+  const root = group(null, 'ShenYan'),
+    hip = group(root, 'Hips', 0, 0.99, 0),
+    body = group(hip, 'Spine', 0, 0.03, 0),
+    chest = group(body, 'Chest', 0, 0.25, 0),
+    head = group(chest, 'Head', 0, 0.34, 0.014)
+
+  // Grounded martial-arts realistic palette (matte cloth, oiled leather, burnished iron, muted brass)
+  const ink = 0x151a24,
+    black = 0x0e1017,
+    hair = 0x14131a,
+    skin = 0xc28a6c,
+    skinShade = 0xa77056,
+    robe = 0x1b3e49,
+    robeLight = 0x26525f,
+    robeDark = 0x132c35,
+    trouser = 0x181d26,
+    red = 0xb32424,
+    silk = 0xd63a27,
+    sclera = 0xdad4c9
+  const leather = sheen(0x362825, 14, 0x473932),
+    leatherWorn = sheen(0x4b3831, 22, 0x5c4a3e),
+    iron = new T.MeshPhongMaterial({ color: 0x242e3a, specular: 0x5d6875, shininess: 42, side: T.FrontSide }),
+    steel = new T.MeshPhongMaterial({ color: 0x465466, specular: 0x7c8a98, shininess: 56, side: T.FrontSide }),
+    bronze = new T.MeshPhongMaterial({ color: 0x87623c, specular: 0x7a6548, shininess: 40, side: T.FrontSide }),
+    brass = new T.MeshPhongMaterial({ color: 0xb69054, specular: 0x8c7754, shininess: 48, side: T.FrontSide }),
+    pale = metal(0xeef2f5),
+    frostEdge = new T.MeshPhongMaterial({ color: 0x9ec9cf, specular: 0xd8f5f8, shininess: 78, side: T.FrontSide }),
+    eyeIris = new T.MeshPhongMaterial({ color: 0x181414, specular: 0xffffff, shininess: 140, side: T.FrontSide })
+
+  const limbs = [],
+    flaps = [],
+    tails = []
+
+  function band(p, c, y, w, d, h, x = 0, z = 0, n = 16) {
+    return form(
+      p,
+      c,
+      [
+        [y - h / 2, w, d, x, z],
+        [y + h / 2, w, d, x, z],
+      ],
+      n,
+    )
+  }
+
+  // ==========================================================================
+  // 1. PELVIS / HIPS (Anatomical iliac crest + gluteal curve + thigh sockets)
+  // ==========================================================================
+  sculpt(
+    hip,
+    trouser,
+    [
+      [-0.115, 0.132, 0.088, 0.098, 0, -0.002, { spine: 0.01 }],
+      [-0.055, 0.154, 0.101, 0.111, 0, -0.004, { spine: 0.012, flatFront: 0.008 }],
+      [0.01, 0.15, 0.101, 0.106, 0, -0.002, { spine: 0.009 }],
+      [0.062, 0.14, 0.096, 0.099, 0, 0, { spine: 0.007 }],
+    ],
+    18,
+  )
+
+  // ==========================================================================
+  // 2. LOWER TORSO / WAIST (Lumbar lordosis + oblique taper + layered belt)
+  // ==========================================================================
+  sculpt(
+    body,
+    robe,
+    [
+      [-0.015, 0.144, 0.101, 0.106, 0, 0, { spine: 0.009, pleats: 0.002 }],
+      [0.065, 0.136, 0.097, 0.095, 0, 0.003, { spine: 0.012, pleats: 0.0025 }],
+      [0.145, 0.144, 0.103, 0.099, 0, 0.005, { spine: 0.013, pleats: 0.002 }],
+      [0.23, 0.162, 0.114, 0.109, 0, 0.005, { spine: 0.012 }],
+      [0.278, 0.172, 0.119, 0.114, 0, 0.004, { spine: 0.011 }],
+    ],
+    18,
+  )
+
+  // Under-sash (crimson cloth wrap with subtle tension crease)
+  sculpt(
+    body,
+    red,
+    [
+      [0.036, 0.152, 0.108, 0.106, 0, 0.002, { pleats: 0.002, pleatFreq: 6 }],
+      [0.072, 0.15, 0.107, 0.105, 0, 0.002, { pleats: 0.0025, pleatFreq: 6 }],
+      [0.108, 0.152, 0.108, 0.106, 0, 0.003, { pleats: 0.002, pleatFreq: 6 }],
+    ],
+    18,
+  )
+  // Oiled Leather Main Belt + Worn Edge Trim + Forged Iron/Bronze Buckle
+  sculpt(
+    body,
+    leather,
+    [
+      [0.056, 0.157, 0.113, 0.11, 0, 0.002],
+      [0.078, 0.158, 0.115, 0.111, 0, 0.002],
+      [0.1, 0.157, 0.113, 0.11, 0, 0.002],
+    ],
+    18,
+  )
+  band(body, leatherWorn, 0.057, 0.159, 0.114, 0.005, 0, 0.002, 18)
+  band(body, leatherWorn, 0.099, 0.159, 0.114, 0.005, 0, 0.002, 18)
+  // Rectangular forged iron & antique bronze waist clasp (grounded, no glowing gem)
+  box(body, iron, 0, 0.078, 0.121, 0.064, 0.048, 0.014)
+  box(body, brass, 0, 0.078, 0.124, 0.052, 0.036, 0.012)
+  box(body, iron, 0, 0.078, 0.127, 0.034, 0.022, 0.01)
+  // Belt leather keepers & subtle bronze studs
+  for (let j = 1; j < 12; j++) {
+    const t = (TAU * j) / 12
+    const rx = 0.159,
+      rz = Math.cos(t) >= 0 ? 0.115 : 0.111
+    box(body, j % 2 ? bronze : iron, rx * Math.sin(t), 0.078, 0.002 + rz * Math.cos(t), 0.018, 0.022, 0.008).rotation.y = t
+  }
+
+  // Articulated 3-Tier Abdominal Lamellar Guard (sits cleanly over waist robe, zero Z-fighting)
+  for (let i = 0; i < 3; i++) {
+    const y = 0.124 + i * 0.036
+    const rx = 0.151 + i * 0.008,
+      zf = 0.11 + i * 0.004,
+      zb = 0.105 + i * 0.004
+    sculpt(
+      body,
+      iron,
+      [
+        [y - 0.015, rx + 0.002, zf + 0.002, zb + 0.002, 0, 0.004, { spine: 0.008 }],
+        [y + 0.015, rx, zf, zb, 0, 0.004, { spine: 0.008 }],
+      ],
+      18,
+    )
+    sculpt(
+      body,
+      steel,
+      [
+        [y + 0.012, rx + 0.0025, zf + 0.0025, zb + 0.0025, 0, 0.004, { spine: 0.008 }],
+        [y + 0.016, rx + 0.002, zf + 0.002, zb + 0.002, 0, 0.004, { spine: 0.008 }],
+      ],
+      18,
+    )
+  }
+
+  // ==========================================================================
+  // 3. UPPER TORSO / RIBCAGE / BACK SCAPULAE / TRAPEZIUS / NECK
+  // ==========================================================================
+  sculpt(
+    chest,
+    robe,
+    [
+      [-0.02, 0.162, 0.114, 0.11, 0, 0.004, { spine: 0.012 }],
+      [0.055, 0.186, 0.129, 0.122, 0, 0.006, { spine: 0.016, chest: 0.01 }],
+      [0.14, 0.214, 0.138, 0.128, 0, 0.005, { spine: 0.02, chest: 0.016, square: 0.08 }],
+      [0.205, 0.212, 0.124, 0.12, 0, 0.001, { spine: 0.016, chest: 0.01, square: 0.06 }],
+      // Trapezius slope smoothly bridging shoulders into the neck base
+      [0.246, 0.156, 0.094, 0.098, 0, -0.003, { spine: 0.01 }],
+      [0.275, 0.096, 0.072, 0.078, 0, -0.003],
+    ],
+    20,
+  )
+
+  // Tailored Front Crossed Wuxia Lapel (交领右衽: left overlaps right on front, clean yoke over shoulders)
+  const lapelLeft = [
+    [-0.082, 0.268, 0.056],
+    [-0.048, 0.212, 0.124],
+    [0.018, 0.12, 0.141],
+    [0.105, -0.008, 0.105],
+  ]
+  const lapelRight = [
+    [0.082, 0.268, 0.056],
+    [0.046, 0.212, 0.122],
+    [-0.012, 0.128, 0.136],
+    [-0.092, 0.01, 0.104],
+  ]
+  tube(chest, robeDark, lapelRight, 0.019, 12, 6)
+  tube(chest, ink, lapelLeft, 0.021, 12, 6)
+  tube(
+    chest,
+    brass,
+    lapelLeft.map(([x, y, z]) => [x + 0.012, y, z + 0.014]),
+    0.0032,
+    12,
+    5,
+  )
+  // Back tailored shoulder-blade yoke seam (subtle dark cloth trim, NOT mirrored X-lapels!)
+  for (let s of [-1, 1]) {
+    tube(
+      chest,
+      robeDark,
+      [
+        [s * 0.155, 0.21, -0.106],
+        [s * 0.072, 0.232, -0.122],
+        [0, 0.236, -0.116],
+      ],
+      0.007,
+      8,
+      5,
+    )
+  }
+  // Restrained central iron/bronze chest fastener (护心扣)
+  box(chest, iron, 0, 0.125, 0.147, 0.046, 0.052, 0.012)
+  box(chest, bronze, 0, 0.125, 0.151, 0.034, 0.038, 0.009)
+
+  // Anatomical Neck (trapezius collar -> sternocleidomastoid & nape -> skull base)
+  sculpt(
+    chest,
+    ink,
+    [
+      [0.255, 0.094, 0.072, 0.078, 0, -0.004],
+      [0.282, 0.066, 0.062, 0.066, 0, -0.001],
+    ],
+    16,
+  )
+  sculpt(
+    chest,
+    skinShade,
+    [
+      [0.278, 0.06, 0.058, 0.062, 0, 0.0],
+      [0.318, 0.054, 0.055, 0.057, 0, 0.005],
+      [0.362, 0.052, 0.054, 0.055, 0, 0.01],
+    ],
+    16,
+  )
+
+  // ==========================================================================
+  // 4. ARTICULATED LIMBS (Anatomical muscles, volume-preserving joints, boots, hands)
+  // ==========================================================================
+  for (let s of [-1, 1]) {
+    const thigh = group(hip, s < 0 ? 'Thigh_R' : 'Thigh_L', s * 0.096, -0.04, 0),
+      shin = group(thigh, 'Shin_' + s, 0, -0.445, 0),
+      foot = group(shin, 'Boot_' + s, 0, -0.435, 0)
+    const arm = group(chest, 'Arm_' + s, s * 0.222, 0.205, -0.005),
+      fore = group(arm, 'Forearm_' + s, 0, -0.325, 0),
+      hand = group(fore, 'Hand_' + s, 0, -0.295, 0)
+    limbs.push({ s, thigh, shin, foot, arm, fore, hand })
+
+    // --- Thigh: Quadriceps anterior projection + Hamstring posterior taper + Knee volume ---
+    sculpt(
+      thigh,
+      trouser,
+      [
+        [-0.455, 0.056, 0.06, 0.056, 0, 0.002],
+        [-0.365, 0.068, 0.074, 0.068, 0, 0.004],
+        [-0.245, 0.083, 0.091, 0.084, s * 0.004, 0.006],
+        [-0.105, 0.093, 0.096, 0.098, s * 0.003, 0.002],
+        [0.015, 0.088, 0.088, 0.094, 0, -0.002],
+        [0.062, 0.066, 0.07, 0.074, 0, -0.002],
+      ],
+      16,
+    )
+    // Leather thigh binding straps
+    for (let i = 0; i < 2; i++)
+      band(thigh, leather, -0.345 + i * 0.052, 0.073 + i * 0.005, 0.076 + i * 0.005, 0.017, 0, 0.003, 14).rotation.z =
+        0.055 * s
+
+    // --- Shin: Popliteal knee cap -> Gastrocnemius calf curve -> Slim Achilles ankle ---
+    sculpt(
+      shin,
+      trouser,
+      [
+        [-0.438, 0.041, 0.045, 0.048, 0, -0.002],
+        [-0.345, 0.044, 0.047, 0.054, 0, -0.004],
+        [-0.205, 0.063, 0.061, 0.077, 0, -0.009],
+        [-0.11, 0.067, 0.064, 0.076, 0, -0.006],
+        [-0.015, 0.061, 0.061, 0.06, 0, 0.0],
+        [0.032, 0.055, 0.056, 0.054, 0, 0.0],
+      ],
+      16,
+    )
+    // Wrapped calf puttee / leather gaiter + sleek anterior shin greave
+    sculpt(
+      shin,
+      leather,
+      [
+        [-0.375, 0.045, 0.049, 0.053, 0, -0.003],
+        [-0.22, 0.064, 0.063, 0.078, 0, -0.008],
+        [-0.105, 0.068, 0.065, 0.076, 0, -0.005],
+      ],
+      16,
+    )
+    sculpt(
+      shin,
+      iron,
+      [
+        [-0.36, 0.039, 0.025, 0.012, 0, 0.031],
+        [-0.24, 0.05, 0.03, 0.014, 0, 0.042],
+        [-0.085, 0.056, 0.032, 0.014, 0, 0.045],
+        [-0.04, 0.05, 0.028, 0.012, 0, 0.042],
+      ],
+      10,
+    )
+    for (let i of [0, 1]) {
+      const y = -0.32 + i * 0.165
+      band(shin, leatherWorn, y, 0.052 + i * 0.015, 0.056 + i * 0.016, 0.014, 0, -0.004, 14)
+      box(shin, bronze, s * (0.052 + i * 0.015), y, 0.006, 0.008, 0.014, 0.014)
+    }
+    // Low-profile sculpted Knee Poleyn (hugs patella cleanly, no protruding doorknob!)
+    ball(shin, iron, 0, -0.005, 0.046, 0.054, 0.058, 0.03, 12)
+    ball(shin, steel, 0, -0.005, 0.054, 0.036, 0.04, 0.022, 10)
+
+    // --- Boot: Grounded flat sole at EXACT y = -0.075, realistic heel/arch/toe box ---
+    sculpt(
+      foot,
+      leather,
+      [
+        [-0.075, 0.05, 0.156, 0.056, 0, 0.0],
+        [-0.056, 0.051, 0.158, 0.058, 0, 0.0],
+        [-0.025, 0.048, 0.136, 0.055, 0, 0.0],
+        [0.012, 0.045, 0.084, 0.052, 0, 0.0],
+        [0.052, 0.043, 0.05, 0.05, 0, 0.0],
+      ],
+      16,
+    )
+    // Flat grounded boot sole (bottom at exact y = -0.075)
+    sculpt(
+      foot,
+      black,
+      [
+        [-0.075, 0.052, 0.16, 0.059, 0, 0.0],
+        [-0.059, 0.053, 0.161, 0.06, 0, 0.0],
+      ],
+      16,
+    )
+    // Subtle worn welt & armored toe cap + ankle strap
+    sculpt(
+      foot,
+      leatherWorn,
+      [
+        [-0.059, 0.0535, 0.161, 0.06, 0, 0.0],
+        [-0.054, 0.0535, 0.161, 0.06, 0, 0.0],
+      ],
+      16,
+    )
+    ball(foot, iron, 0, -0.04, 0.122, 0.045, 0.022, 0.04, 10)
+    band(foot, leatherWorn, 0.016, 0.047, 0.064, 0.015, 0, 0.01, 14)
+
+    // --- Upper Arm: Full deltoid cap seated into shoulder + bicep/tricep + elbow volume ---
+    sculpt(
+      arm,
+      robeLight,
+      [
+        [-0.335, 0.048, 0.05, 0.05],
+        [-0.255, 0.057, 0.06, 0.062],
+        [-0.145, 0.066, 0.069, 0.071],
+        [-0.04, 0.075, 0.077, 0.078, -s * 0.006, 0],
+        [0.028, 0.072, 0.074, 0.074, -s * 0.014, 0],
+        [0.062, 0.052, 0.056, 0.056, -s * 0.018, 0],
+      ],
+      16,
+    )
+    // Sleeve tie band above elbow
+    band(arm, ink, -0.245, 0.061, 0.063, 0.028, 0, 0, 14)
+    band(arm, leather, -0.245, 0.063, 0.065, 0.01, 0, 0, 14)
+
+    // --- Sleek Layered Lamellar Pauldrons (hugging the deltoid, rotating cleanly with arm) ---
+    for (let i = 2; i >= 0; i--) {
+      const y = 0.018 - i * 0.042
+      const w = 0.084 - i * 0.004
+      const d = 0.094 - i * 0.006
+      const ox = s * (0.008 + i * 0.003)
+      sculpt(
+        arm,
+        i === 0 ? steel : iron,
+        [
+          [y - 0.058, w, d, d, ox, 0],
+          [y - 0.044, w + 0.002, d + 0.002, d + 0.002, ox, 0],
+          [y + 0.022, w * 0.78, d * 0.82, d * 0.82, ox * 0.3, 0],
+          [y + 0.046, w * 0.45, d * 0.48, d * 0.48, -s * 0.01, 0],
+        ],
+        14,
+      )
+      band(arm, i === 0 ? brass : bronze, y - 0.055, w + 0.002, d + 0.002, 0.006, ox, 0, 14)
+    }
+    // Subtle forged shoulder stud (replaces neon cyan jewel)
+    ball(arm, bronze, s * 0.022, -0.02, 0.088, 0.012, 0.012, 0.007, 8)
+
+    // --- Forearm: Full elbow cap -> Muscular forearm -> Slim wrist + Fitted Iron Bracer ---
+    ball(fore, ink, 0, 0.004, 0, 0.05, 0.052, 0.052, 12)
+    sculpt(
+      fore,
+      ink,
+      [
+        [-0.298, 0.034, 0.036, 0.037],
+        [-0.21, 0.042, 0.044, 0.046],
+        [-0.08, 0.054, 0.056, 0.058],
+        [0.022, 0.051, 0.052, 0.053],
+      ],
+      14,
+    )
+    // Fitted iron & leather bracer
+    sculpt(
+      fore,
+      iron,
+      [
+        [-0.262, 0.039, 0.041, 0.042],
+        [-0.185, 0.046, 0.049, 0.05],
+        [-0.072, 0.058, 0.06, 0.061],
+        [-0.042, 0.057, 0.059, 0.06],
+      ],
+      12,
+    )
+    for (let i = 0; i < 3; i++)
+      band(
+        fore,
+        i === 0 ? bronze : leatherWorn,
+        -0.252 + i * 0.082,
+        0.041 + i * 0.008,
+        0.044 + i * 0.008,
+        i === 0 ? 0.01 : 0.013,
+        0,
+        0,
+        12,
+      )
+    rod(fore, steel, [s * 0.042, -0.248, 0], [s * 0.06, -0.055, 0], 0.0045, 0.0045, 6)
+
+    // --- Anatomical Gloved Hand: Sculpted Palm + Thenar Pad (虎口) + Opposing Thumb + 4 Fingers ---
+    // Palm (wider across knuckles, tapered at wrist, curved metacarpal back)
+    sculpt(
+      hand,
+      leather,
+      [
+        [-0.074, 0.021, 0.038, 0.036, -s * 0.002, 0.002],
+        [-0.046, 0.023, 0.04, 0.038, 0, 0.002],
+        [-0.015, 0.022, 0.033, 0.032, 0, 0],
+        [0.012, 0.024, 0.028, 0.028, 0, 0],
+      ],
+      12,
+    )
+    // Dorsal iron knuckle guard
+    ball(hand, iron, s * 0.02, -0.046, 0.002, 0.011, 0.03, 0.034, 8)
+    // Thenar eminence (虎口 thumb muscle pad hugging the hilt!)
+    ball(hand, leatherWorn, -s * 0.015, -0.038, 0.024, 0.015, 0.022, 0.018, 8)
+    // 4 Articulated fingers wrapping tightly around the 18mm sword handle
+    for (let i = 0; i < 4; i++) {
+      const fz = 0.028 - i * 0.019
+      const r0 = i === 3 ? 0.0085 : 0.01
+      // Proximal phalanx -> middle phalanx -> distal phalanx
+      rod(hand, ink, [s * 0.003, -0.066, fz], [-s * 0.02, -0.091, fz], r0, r0 * 0.88, 6)
+      rod(hand, leather, [-s * 0.02, -0.091, fz], [-s * 0.022, -0.104, fz], r0 * 0.86, r0 * 0.74, 6)
+      rod(hand, ink, [-s * 0.022, -0.104, fz], [-s * 0.006, -0.102, fz], r0 * 0.72, r0 * 0.58, 6)
+    }
+    // Opposing Thumb (2 segments wrapping across the hilt front/inner side)
+    rod(hand, leatherWorn, [-s * 0.016, -0.034, 0.03], [-s * 0.029, -0.056, 0.04], 0.0115, 0.0095, 6)
+    rod(hand, ink, [-s * 0.029, -0.056, 0.04], [-s * 0.023, -0.075, 0.033], 0.0092, 0.0072, 6)
+  }
+
+  // ==========================================================================
+  // 5. TAILORED 8-PANEL SPLIT WUXIA COAT (Natural gravity drape revealing leg stride)
+  // ==========================================================================
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * PI) / 4,
+      b = Math.cos(a),
+      f = group(hip, 'Coat_' + i, 0, 0.055, 0)
+    flaps.push({ f, a })
+    const len = 0.62 - b * 0.165 + (i % 2) * 0.035
+    function point(u, v, delta = 0) {
+      // Slightly narrower angular span near hem so splits reveal thighs/knees naturally in motion
+      const t = a + (u - 0.5) * (0.76 + 0.03 * v)
+      const k = 1 + 0.34 * v + 0.1 * v * v + delta
+      const fold = 0.008 * v * Math.sin(u * PI * 3 + i)
+      return [
+        Math.sin(t) * (0.158 * k + 0.018 * v + fold),
+        -v * (len - 0.058 * Math.abs(u - 0.5)),
+        Math.cos(t) * (0.126 * k + fold) - 0.044 * v * v,
+      ]
+    }
+    grid(f, i % 2 ? robe : robeLight, 8, 7, (u, v) => point(u, v))
+    for (let [w, h, c] of [
+      [0.095, 0.06, ink],
+      [0.074, 0.009, brass],
+      [0.034, 0.007, bronze],
+    ])
+      grid(f, c, 8, 1, (u, v) => point(u, 1 - w + v * h, 0.006 + w * 0.007))
+    for (let k of [0, 0.975]) grid(f, robeDark, 1, 7, (u, v) => point(k + 0.022 * u, v, 0.006))
+    pack(f)
+  }
+
+  // ==========================================================================
+  // 6. SCABBARD WITH LOAD-BEARING WAIST SUSPENSION (刀鞘 + 承重挂环)
+  // ==========================================================================
+  const sheath = group(hip, 'Scabbard', 0.158, 0.026, 0.098)
+  sheath.rotation.set(-0.28, 0.18, 0.06)
+  // Lacquered dark wood/leather scabbard body
+  rod(sheath, ink, [0, 0, 0.02], [0, 0, -1.06], 0.028, 0.02, 12)
+  for (let t of [0.0, 0.055, 0.18, 0.44, 0.94, 1.03])
+    rod(sheath, t === 0.18 || t === 0.44 ? iron : bronze, [0, 0, -t], [0, 0, -t - 0.022], 0.032 - t * 0.009, 0.032 - t * 0.009, 10)
+  // Two load-bearing suspension straps + bronze D-rings connecting upper scabbard directly into left waist belt!
+  for (let [zMount, beltZ] of [
+    [-0.065, -0.015],
+    [-0.2, -0.085],
+  ]) {
+    ring(sheath, brass, -0.004, 0.028, zMount, 0.013, 0.003, 1, 10).rotation.z = PI / 2
+    tube(
+      sheath,
+      leather,
+      [
+        [-0.004, 0.032, zMount],
+        [-0.018, 0.056, (zMount + beltZ) * 0.5],
+        [-0.03, 0.074, beltZ],
+      ],
+      0.0068,
+      6,
+      5,
+    )
+  }
+  // Tied crimson sageo cord neatly draped along the scabbard (not floating in empty air)
+  tube(
+    sheath,
+    red,
+    [
+      [0.022, 0.01, -0.185],
+      [0.038, -0.055, -0.25],
+      [0.036, -0.065, -0.36],
+      [0.024, 0.008, -0.445],
+    ],
+    0.006,
+    8,
+    5,
+  )
+  pack(sheath)
+
+  // ==========================================================================
+  // 7. TAILORED RED SCARF COLLAR + STREAMING DOUBLE RIBBONS (红巾)
+  // ==========================================================================
+  // Snug draped cowl sitting at trapezius/collarbone base so neck rises clearly above it
+  sculpt(
+    chest,
+    red,
+    [
+      [0.236, 0.128, 0.095, 0.096, 0, -0.002, { pleats: 0.004, pleatFreq: 5 }],
+      [0.258, 0.112, 0.086, 0.088, 0, -0.002, { pleats: 0.005, pleatFreq: 5 }],
+      [0.278, 0.09, 0.075, 0.078, 0, -0.001, { pleats: 0.003, pleatFreq: 5 }],
+    ],
+    18,
+  )
+  const scarfFold = ring(chest, silk, 0, 0.258, 0.004, 0.098, 0.02, 0.84, 18)
+  scarfFold.rotation.set(PI / 2 + 0.08, 0.05, 0.09)
+
+  for (let i = 0; i < 2; i++) {
+    let parent = group(chest, 'Knot_' + i, 0.066, 0.276, -0.095),
+      chain = []
+    ball(parent, red, 0, 0, 0, 0.036, 0.032, 0.034, 10)
+    for (let j = 0; j < 8; j++) {
+      let r = group(parent, 'Silk_' + i + '_' + j, 0, 0, j ? -0.128 : 0),
+        w = (i ? 0.034 : 0.054) * (1 - 0.028 * j)
+      let pt = (u, v) => [
+        (u * 2 - 1) * w * (1 - 0.024 * v),
+        0.007 * Math.sin(u * PI * 2),
+        -v * (j === 7 ? 0.136 - Math.abs(0.65 - u) * 0.105 : 0.132),
+      ]
+      grid(r, i ? red : silk, 5, 1, pt)
+      grid(r, brass, 1, 1, (u, v) => {
+        let q = pt(0.09 + 0.04 * u, v)
+        q[1] += 0.001
+        return q
+      })
+      chain.push(r)
+      parent = r
+      pack(r)
+    }
+    tails.push(chain)
+  }
+
+  // ==========================================================================
+  // 8. SCULPTED ADULT HEAD, FACE (NO GLOW EYES!), HALF-MASK, HAIR & RAIN HAT
+  // ==========================================================================
+  // Cranium & Occiput
+  sculpt(
+    head,
+    hair,
+    [
+      [-0.015, 0.052, 0.056, 0.068, 0, -0.006],
+      [0.035, 0.074, 0.076, 0.09, 0, -0.006],
+      [0.112, 0.091, 0.092, 0.104, 0, -0.006],
+      [0.178, 0.084, 0.084, 0.094, 0, -0.005],
+      [0.214, 0.044, 0.046, 0.052, 0, -0.004],
+    ],
+    18,
+  )
+  // Sculpted Adult Face (jawline, cheekbones, forehead)
+  sculpt(
+    head,
+    skin,
+    [
+      [-0.014, 0.034, 0.068, 0.036, 0, 0.024], // chin
+      [0.026, 0.064, 0.082, 0.046, 0, 0.02], // jaw
+      [0.074, 0.078, 0.089, 0.054, 0, 0.018], // cheekbones
+      [0.114, 0.076, 0.088, 0.056, 0, 0.018], // brow / eye socket level
+      [0.162, 0.072, 0.082, 0.054, 0, 0.014], // forehead
+    ],
+    18,
+  )
+  // Nose bridge & nasal tip (sculpted adult profile)
+  rod(head, skin, [0, 0.112, 0.096], [0, 0.074, 0.112], 0.01, 0.011, 8)
+  ball(head, skin, 0, 0.073, 0.112, 0.011, 0.009, 0.011, 8)
+  // Prominent Brow Ridge (眉骨) + Recessed Eye Sockets + Calm Narrowed Adult Eyes (NO GLOW!)
+  for (let s of [-1, 1]) {
+    // Brow ridge & tucked cheekbone planes (never poking through half-mask rim)
+    rod(head, skinShade, [s * 0.009, 0.115, 0.101], [s * 0.054, 0.119, 0.09], 0.0095, 0.0075, 6)
+    ball(head, skinShade, s * 0.044, 0.084, 0.083, 0.019, 0.012, 0.011, 8)
+    // Calm low-set adult swordsman eyebrow
+    rod(head, hair, [s * 0.011, 0.116, 0.105], [s * 0.053, 0.121, 0.094], 0.0045, 0.0032, 5)
+    // Recessed socket shadow + Shaded Sclera + Focused Dark Iris with natural Phong catchlight (眼神光)
+    ball(head, skinShade, s * 0.032, 0.101, 0.096, 0.021, 0.01, 0.009, 8)
+    ball(head, 0xc8bfb4, s * 0.032, 0.101, 0.0995, 0.0145, 0.0045, 0.005, 10).rotation.z = s * 0.15
+    ball(head, eyeIris, s * 0.032, 0.101, 0.103, 0.0056, 0.0046, 0.0038, 10)
+    // Hooded upper eyelid + subtle lower eyelid (眼睑)
+    rod(head, skinShade, [s * 0.015, 0.106, 0.104], [s * 0.049, 0.108, 0.097], 0.0052, 0.0042, 6)
+    rod(head, skin, [s * 0.018, 0.095, 0.1025], [s * 0.046, 0.096, 0.0965], 0.003, 0.0026, 6)
+    // Ears
+    ball(head, skinShade, s * 0.086, 0.094, 0.002, 0.01, 0.024, 0.014, 8)
+  }
+
+  // Form-Fitted Iron Half-Mask (半面甲 hugging nose bridge, cheekbones & jaw cleanly)
+  sculpt(
+    head,
+    iron,
+    [
+      [-0.018, 0.038, 0.076, 0.016, 0, 0.028],
+      [0.026, 0.07, 0.09, 0.02, 0, 0.024],
+      [0.068, 0.08, 0.094, 0.02, 0, 0.024],
+      [0.083, 0.068, 0.091, 0.016, 0, 0.024],
+    ],
+    14,
+  )
+  for (let s of [-1, 1]) {
+    tube(
+      head,
+      steel,
+      [
+        [0, 0.081, 0.116],
+        [s * 0.042, 0.072, 0.101],
+        [s * 0.076, 0.082, 0.066],
+      ],
+      0.0035,
+      8,
+      5,
+    )
+    tube(
+      head,
+      bronze,
+      [
+        [0, 0.044, 0.116],
+        [s * 0.04, 0.038, 0.098],
+        [s * 0.072, 0.056, 0.062],
+      ],
+      0.0028,
+      8,
+      5,
+    )
+  }
+
+  // Layered Natural Hair (neat back warrior tie + nape hair + slim cheek locks, no sausage rods)
+  ball(head, hair, 0, 0.128, -0.108, 0.044, 0.048, 0.042, 10) // tied hair bun
+  band(head, red, 0.128, 0.046, 0.044, 0.012, 0, -0.108, 12) // red hair tie
+  for (let s of [-1, 1]) {
+    // Slim tapered side-burn locks framing jaw cleanly
+    tube(
+      head,
+      hair,
+      [
+        [s * 0.076, 0.148, 0.042],
+        [s * 0.084, 0.1, 0.056],
+        [s * 0.078, 0.042, 0.058],
+        [s * 0.072, -0.018, 0.048],
+      ],
+      0.01,
+      8,
+      5,
+    )
+    // Natural draped back hair hugging the nape without sticking stiffly outward
+    for (let i = 0; i < 2; i++)
+      tube(
+        head,
+        hair,
+        [
+          [s * (0.022 + i * 0.024), 0.115, -0.106],
+          [s * (0.036 + i * 0.028), 0.035, -0.112],
+          [s * (0.044 + i * 0.026), -0.065, -0.108],
+          [s * (0.05 + i * 0.024), -0.145, -0.118],
+        ],
+        0.015 - i * 0.002,
+        8,
+        5,
+      )
+  }
+
+  // Tailored Woven Bamboo Rain Hat (斗笠: balanced radius 0.325 so it does NOT cover entire upper back!)
+  const hat = group(head, 'Rain_Hat', 0, 0.156, 0)
+  hat.rotation.x = 0.095
+  hat.rotation.z = -0.032
+  form(
+    hat,
+    ink,
+    [
+      [-0.01, 0.32],
+      [0.004, 0.325],
+      [0.042, 0.222],
+      [0.132, 0.068],
+      [0.142, 0.042],
+    ],
+    36,
+  )
+  for (let j = 0; j < 36; j++) {
+    const a = (TAU * j) / 36
+    grid(hat, j % 2 ? 0x352e28 : 0x453528, 2, 2, (u, v) => {
+      const t = a + (u * TAU) / 36,
+        d = [0.326, 0.224, 0.066][v * 2]
+      return [Math.sin(t) * d, [0.006, 0.045, 0.135][v * 2], Math.cos(t) * d]
+    })
+    if (j % 4 === 0)
+      tube(
+        hat,
+        bronze,
+        [
+          [0.324, 0.007],
+          [0.224, 0.046],
+          [0.065, 0.135],
+        ].map(([r, y]) => [r * Math.sin(a), y, r * Math.cos(a)]),
+        0.0028,
+        5,
+      )
+  }
+  for (let [y, r, t, c] of [
+    [0.002, 0.325, 0.006, brass],
+    [0.013, 0.308, 0.004, ink],
+    [0.045, 0.224, 0.0032, bronze],
+    [0.134, 0.066, 0.007, brass],
+    [0.15, 0.046, 0.0085, red],
+  ])
+    ring(hat, c, 0, y, 0, r, t, 1, 24)
+  cyl(hat, iron, 0, 0.15, 0, 0.032, 0.056, 0.034, 12)
+  ball(hat, brass, 0, 0.17, 0, 0.018, 0.018, 0.018, 10)
+  // Subtle chin cord & small side tassels (tucked closer than before so they don't float wide)
+  for (let s of [-1, 1]) {
+    tube(
+      hat,
+      leather,
+      [
+        [s * 0.105, -0.006, 0.02],
+        [s * 0.088, -0.082, 0.028],
+        [s * 0.052, -0.145, 0.038],
+      ],
+      0.0028,
+      6,
+      4,
+    )
+  }
+  pack(hat)
+
+  // ==========================================================================
+  // 9. TANG-STYLE HORIZONTAL BLADE (横刀: exact grip & edge contract preserved!)
+  // ==========================================================================
+  const sword = group(limbs[0].hand, 'Blade', -0.006, -0.062, 0.006)
+  rod(sword, leather, [0, 0, -0.27], [0, 0, 0.118], 0.0175, 0.0175, 10)
+  for (let j = 0; j < 13; j++) {
+    const z = -0.25 + j * 0.027
+    rod(sword, j % 3 ? bronze : brass, [0, 0, z], [0, 0, z + 0.0075], 0.0195, 0.0195, 8)
+  }
+  rod(sword, brass, [0, 0, -0.292], [0, 0, -0.254], 0.024, 0.02, 10)
+  ball(sword, brass, 0, 0, 0.118, 0.046, 0.09, 0.015, 10)
+  ball(sword, iron, 0, 0, 0.127, 0.038, 0.078, 0.017, 10)
+  rod(sword, brass, [0, 0, 0.132], [0, 0, 0.2], 0.028, 0.024, 10)
+  for (let s of [-1, 1]) {
+    grid(sword, steel, 1, 10, (u, t) => [
+      s * (0.005 + 0.006 * u) * (1 - t * 0.65),
+      0.045 * t * t + 0.028 * (1 - u) * (1 - t ** 15),
+      bladeZ(t),
+    ])
+    grid(sword, pale, 1, bladeSteps, (u, t) => [
+      s * (0.011 - 0.01 * u) * (1 - t * 0.65),
+      bevel(t, u),
+      bladeZ(t),
+    ])
+    grid(sword, frostEdge, 1, 10, (u, t) => [s * 0.0115 * (1 - t * 0.6), 0.045 * t * t - 0.003 * u, 0.21 + 1.04 * t])
+  }
+  pack(sword)
+
+  const tip = group(sword, 'Edge_tip', 0, 0.045, 1.32),
+    base = group(sword, 'Edge_base', 0, 0, 0.22)
+
+  for (let l of limbs) for (let o of [l.arm, l.fore, l.hand, l.thigh, l.shin, l.foot]) pack(o)
+  for (let o of [hip, body, chest, head]) pack(o)
+
+  root.traverse((o) => {
+    if (o.isMesh) o.castShadow = false
+  })
+  const actor = { root, hip, body, chest, head, limbs, flaps, tails, sword, tip, base, type: 0 }
+  return bindHero(actor)
+}
+
 export function warrior(type = 0) {
+  if (!type) return buildShenYan()
   const boss = type === 2,
     enemy = !!type,
     root = group(null, 'ShenYan'),
