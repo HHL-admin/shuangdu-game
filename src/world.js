@@ -433,62 +433,241 @@ export function world(scene) {
   }
   pack(stage, true)
   // ==========================================================================
-  // Seamless 100m x 100m Open World Expansion (4 Cardinal Zones + Stream/Bridge)
+  // Seamless 100m x 100m Open World Expansion (Painterly Wuxia Valley + Stream/Bridge)
+  // Preserves exact valley.js walkable heights (deck y=0.20, weir/ferry/ground y=0.00) & colliders
   // ==========================================================================
   const openZone = group(scene, 'Open_Sanctuary')
-  // Expansive highland ground terrace so zero void exists across +-55m
-  box(openZone, 0x625d58, 0, -0.58, 0, 118, 1.0, 118)
-  // 4 Stone-paved cardinal avenues radiating from 枫隐台 (+-15 -> +-48)
-  const pave = 0x8e867c,
-    curb = 0xb5aa9b,
-    moss = 0x455348,
-    water = 0x4fa6ad
-  // South Avenue (枫门古道) & North Avenue (镇关御阶)
-  box(openZone, pave, 0, -0.05, 31.5, 7.6, 0.1, 34)
-  box(openZone, pave, 0, -0.05, -31.5, 7.6, 0.1, 34)
-  // West Avenue (寒溪竹桥) & East Avenue (试剑石林)
-  box(openZone, pave, -31.5, -0.05, 0, 34, 0.1, 7.6)
-  box(openZone, pave, 31.5, -0.05, 0, 34, 0.1, 7.6)
-  // North Grand Sanctuary Plaza (镇关广场)
-  box(openZone, pave, 0, -0.04, -39, 24, 0.12, 18)
-  ring(openZone, trim, 0, 0.03, -39, 6.2, 0.12, 1, 24)
-  // East Sword-Trial Clearing (东·试剑石林)
-  cyl(openZone, pave, 34, -0.04, 0, 9.5, 9.8, 0.12, 20)
-  ring(openZone, trim, 34, 0.03, 0, 6.6, 0.1, 1, 24)
-  // West Frost Stream (寒溪) + Vermilion-Rail Stone Bridge (拱桥)
-  box(openZone, glow(water), -24, -0.09, 0, 6.4, 0.06, 98)
-  box(openZone, 0x9ef0f2, -24, -0.055, 0, 1.2, 0.02, 98)
-  // Bridge deck & vermilion railings spanning x = -28..-20
-  box(openZone, curb, -24, 0.08, 0, 9.2, 0.24, 7.8)
-  for (let sz of [-3.6, 3.6]) {
-    box(openZone, lacquer, -24, 0.72, sz, 9.2, 0.12, 0.18)
-    for (let bx of [-28.2, -25.4, -22.6, -19.8]) {
-      box(openZone, lacquer, bx, 0.48, sz, 0.24, 0.88, 0.24)
-      ball(openZone, trim, bx, 0.96, sz, 0.14, 0.14, 0.14, 6)
+  const openWaterUniforms = { uTime: { value: 0 } }
+
+  // Shared procedural autumn earth & weathered stone shader for outer valley terrain
+  function applyTerrainShader(material, mode = 'earth') {
+    material.onBeforeCompile = (sh) => {
+      sh.vertexShader =
+        'varying vec3 vWp;\n' +
+        sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWp=(modelMatrix*vec4(transformed,1.)).xyz;')
+      sh.fragmentShader =
+        `varying vec3 vWp;
+ float h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
+ float fbm2(vec2 p){return .62*vnoise(p)+.38*vnoise(p*2.7+vec2(17.3,9.2));}
+ ` +
+        sh.fragmentShader.replace(
+          '#include <color_fragment>',
+          mode === 'earth'
+            ? `#include <color_fragment>
+ vec2 wp=vWp.xz;
+ float n1=fbm2(wp*.14), n2=vnoise(wp*.85), n3=vnoise(wp*5.5);
+ // Subtle autumn moss, dry earth & damp riverbank moisture near Cold Stream (x=-24)
+ float bankWet=1.-smoothstep(2.6,6.8,abs(wp.x+24.));
+ vec3 mossTint=vec3(.24,.31,.23), dryTint=vec3(.44,.38,.30), dampTint=vec3(.20,.23,.22);
+ diffuseColor.rgb=mix(diffuseColor.rgb*dryTint*1.85, diffuseColor.rgb*mossTint*1.9, smoothstep(.32,.74,n1));
+ diffuseColor.rgb=mix(diffuseColor.rgb, dampTint, bankWet*.52);
+ diffuseColor.rgb*=.84+.22*n2+.10*n3;`
+            : `#include <color_fragment>
+ vec2 wp=vWp.xz;
+ float n1=fbm2(wp*.35), n2=vnoise(wp*4.5);
+ vec2 tile=abs(fract(wp/vec2(1.9,1.65))-.5);
+ float seam=smoothstep(.455,.495,max(tile.x,tile.y));
+ diffuseColor.rgb*=(.86+.18*n1+.08*n2)*(1.-.28*seam);`,
+        )
     }
   }
-  // South Maple Gate Pillars & Lanterns along all 4 avenues
+
+  // Expansive highland ground terrace (warm weathered autumn earth)
+  const earthMat = new T.MeshLambertMaterial({ color: 0x6f6858 })
+  applyTerrainShader(earthMat, 'earth')
+  const baseGround = mesh(openZone, new T.BoxGeometry(118, 1.0, 118), earthMat, 0, -0.58, 0)
+  baseGround.castShadow = false
+  baseGround.receiveShadow = true
+
+  // 4 Stone-paved cardinal avenues radiating from 枫隐台 (+-15 -> +-48) with flagstone shader & curbs
+  const paveMat = new T.MeshLambertMaterial({ color: 0x928b81 })
+  applyTerrainShader(paveMat, 'stone')
+  const curb = 0x7c766d,
+    moss = 0x455348,
+    plaster = 0xd6cfc2
+
+  for (const [x, z, w, d] of [
+    [0, 31.5, 7.6, 34], // South Avenue (枫门古道)
+    [0, -31.5, 7.6, 34], // North Avenue (镇关御阶)
+    [-31.5, 0, 34, 7.6], // West Avenue (寒溪竹桥)
+    [31.5, 0, 34, 7.6], // East Avenue (试剑石林)
+    [0, -39, 24, 18], // North Grand Sanctuary Plaza
+  ]) {
+    const m = mesh(openZone, new T.BoxGeometry(w, 0.1, d), paveMat, x, -0.05, z)
+    m.castShadow = false
+    m.receiveShadow = true
+  }
+  // Low stone curbs framing South & North avenues (keeping south fork opening at z=27..32 clear!)
+  for (const sx of [-3.95, 3.95]) {
+    box(openZone, curb, sx, -0.01, -31.5, 0.34, 0.12, 33.5)
+    box(openZone, curb, sx, -0.01, 21.0, 0.34, 0.12, 11.5)
+    if (sx > 0) box(openZone, curb, sx, -0.01, 37.5, 0.34, 0.12, 21.0)
+    else box(openZone, curb, sx, -0.01, 40.5, 0.34, 0.12, 15.0)
+  }
+  for (const sz of [-3.95, 3.95]) {
+    box(openZone, curb, 31.5, -0.01, sz, 33.5, 0.12, 0.34)
+    box(openZone, curb, -39.2, -0.01, sz, 18.5, 0.12, 0.34)
+  }
+  ring(openZone, trim, 0, 0.015, -39, 6.2, 0.12, 1, 24)
+  // East Sword-Trial Clearing (东·试剑石林)
+  const eastDisk = mesh(openZone, new T.CylinderGeometry(9.5, 9.8, 0.12, 24), paveMat, 34, -0.04, 0)
+  eastDisk.castShadow = false
+  eastDisk.receiveShadow = true
+  ring(openZone, trim, 34, 0.02, 0, 6.6, 0.1, 1, 24)
+
+  // West Frost Stream (寒溪): Dark pebbled riverbed + animated translucent ink-jade water surface
+  box(openZone, 0x1e363e, -24, -0.22, 0, 7.6, 0.14, 102)
+  // Riverbank mossy embankment boulders lining both shores (x ≈ -27.5 & -20.5)
+  const bankR = rng(55109)
+  for (let z = -48; z <= 48; z += 1.65) {
+    // Keep bridge, weir, and ferry approaches clean
+    if (Math.abs(z) < 4.3 || Math.abs(z - WEIR.z) < 1.6 || Math.abs(z - FERRY.z) < 1.8) continue
+    for (const side of [-1, 1]) {
+      const bx = -24 + side * (3.45 + (bankR() - 0.5) * 0.45)
+      const bw = 0.45 + bankR() * 0.5,
+        bh = 0.14 + bankR() * 0.14,
+        bd = 0.55 + bankR() * 0.65
+      const st = mesh(
+        openZone,
+        new T.DodecahedronGeometry(1, 0),
+        bankR() > 0.45 ? 0x525856 : 0x434d46,
+        bx,
+        -0.08 + bh * 0.25,
+        z + (bankR() - 0.5) * 0.6,
+      )
+      st.scale.set(bw, bh, bd)
+      st.rotation.set((bankR() - 0.5) * 0.2, bankR() * TAU, (bankR() - 0.5) * 0.2)
+    }
+  }
+  // Animated translucent cold-stream water plane (WebGL shader; riverbed below stays rich in #compat)
+  const streamMesh = new T.Mesh(
+    new T.PlaneGeometry(7.2, 100, 12, 64),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: openWaterUniforms,
+      vertexShader: `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+      fragmentShader: `uniform float uTime;varying vec3 vW;
+ float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+ void main(){
+  vec2 p=vW.xz;
+  float flow=uTime*1.35;
+  float r1=vn(vec2(p.x*1.8, p.y*.65+flow));
+  float r2=vn(vec2(p.x*3.4-flow*.25, p.y*1.45+flow*1.55));
+  float rip=r1*.58+r2*.42;
+  float bank=abs(p.x+24.)/3.4;
+  // Foam ripples near banks, bridge (z=0), weir (z=21), and ferry (z=32.2)
+  float foam=smoothstep(.68,.98,bank)*(.55+.45*r2);
+  foam+=.55*exp(-pow(abs(p.y-21.)/1.15,2.))*(.5+.5*r2);
+  foam+=.50*exp(-pow(abs(p.y-32.2)/1.25,2.))*(.5+.5*r2);
+  foam+=.35*exp(-pow(abs(p.y)/3.8,2.))*smoothstep(.55,.9,r2);
+  vec3 deep=vec3(.11,.26,.31), shallow=vec3(.24,.46,.49), skyRef=vec3(.88,.83,.76);
+  vec3 col=mix(deep,shallow,clamp(bank*.65+rip*.35,0.,1.));
+  float glint=smoothstep(.76,.93,rip)*(.55+.45*sin(p.y*2.2+flow*2.1));
+  col=mix(col,skyRef,glint*.38);
+  col=mix(col,vec3(.88,.94,.93),clamp(foam*.65,0.,.78));
+  gl_FragColor=vec4(col,.82);
+ }`,
+    }),
+  )
+  streamMesh.rotation.x = -PI / 2
+  streamMesh.position.set(-24, -0.075, 0)
+  scene.add(streamMesh)
+
+  // Traditional Jiangnan Vermilion Timber-and-Stone Bridge (寒溪竹桥, deck flush at EXACT y = 0.20m)
+  // Stone piers descending into stream + timber crossbeams
+  for (const px of [-26.8, -24, -21.2]) {
+    for (const pz of [-2.9, 0, 2.9]) {
+      box(openZone, 0x4b4e52, px, -0.18, pz, 0.56, 0.62, 0.56)
+    }
+    box(openZone, wood, px, 0.04, 0, 0.34, 0.22, 7.7)
+  }
+  // Weathered planked stone-timber deck (top surface flush at y = 0.20m, matching BRIDGE.y)
+  for (let i = 0; i < 16; i++) {
+    const bx = -28.35 + i * 0.58
+    const tone = i % 3 === 0 ? 0x8d8579 : i % 2 ? 0x999083 : 0x857d72
+    box(openZone, tone, bx, 0.145, 0, 0.54, 0.11, 7.64)
+  }
+  // Beveled stone approach ramps at both bridge ends (visually grounding the 0.20m elevation)
+  for (const side of [-1, 1]) {
+    const rx = -24 + side * 4.82
+    const ramp = box(openZone, curb, rx, 0.075, 0, 0.62, 0.11, 7.56)
+    ramp.rotation.z = -side * 0.26
+  }
+  // Vermilion lattice balustrades (寻杖栏杆) + 4 corner hanging lanterns
+  for (const sz of [-3.6, 3.6]) {
+    box(openZone, curb, -24, 0.24, sz, 9.2, 0.09, 0.34) // stone plinth
+    box(openZone, lacquer, -24, 0.92, sz, 9.3, 0.1, 0.16) // top handrail
+    box(openZone, lacquer, -24, 0.54, sz, 9.1, 0.07, 0.11) // mid rail
+    box(openZone, trim, -24, 0.98, sz, 9.3, 0.03, 0.12) // gold ridge trim
+    // Vertical balusters
+    for (let bx = -27.7; bx <= -20.3; bx += 0.92) {
+      box(openZone, wood, bx, 0.58, sz, 0.06, 0.62, 0.06)
+    }
+    // 4 main newel posts with brass caps + corner lanterns at ends
+    for (const bx of [-28.4, -25.5, -22.5, -19.6]) {
+      box(openZone, lacquer, bx, 0.6, sz, 0.22, 0.84, 0.22)
+      box(openZone, trim, bx, 1.04, sz, 0.26, 0.06, 0.26)
+      ball(openZone, trim, bx, 1.13, sz, 0.11, 0.12, 0.11, 8)
+      if (bx === -28.4 || bx === -19.6) {
+        cyl(openZone, wood, bx, 1.48, sz, 0.04, 0.05, 0.72, 6)
+        lamp(openZone, bx, 1.72, sz + (sz > 0 ? 0.18 : -0.18), 0.56)
+      }
+    }
+  }
+
+  // South Maple Gate Torii-style Paifang (红枫门楼) & Lanterns along avenues
   for (let sx of [-4.4, 4.4]) {
     cyl(openZone, lacquer, sx, 2.5, 36, 0.24, 0.3, 5.0, 8)
-    box(openZone, trim, sx, 4.8, 36, 0.9, 0.22, 0.9)
+    cyl(openZone, dark, sx, 0.28, 36, 0.36, 0.42, 0.56, 8)
+    box(openZone, trim, sx, 4.8, 36, 0.92, 0.22, 0.92)
     for (let z of [20, 31, 42, -20, -31, -44]) {
-      cyl(openZone, wood, sx * 1.1, 1.5, z, 0.08, 0.1, 3.0, 6)
-      ball(openZone, glow(0xff6b2e), sx * 1.1, 3.05, z, 0.22, 0.28, 0.22, 6)
+      cyl(openZone, wood, sx * 1.1, 1.5, z, 0.075, 0.1, 3.0, 6)
+      box(openZone, wood, sx * 1.1, 2.95, z, 0.45, 0.08, 0.12)
+      ball(openZone, glow(0xff7738), sx * 1.1, 2.75, z, 0.18, 0.23, 0.18, 8)
     }
   }
-  box(openZone, roof, 0, 5.15, 36, 11.2, 0.42, 1.3)
+  box(openZone, roof, 0, 5.18, 36, 11.4, 0.38, 1.35)
+  box(openZone, tile, 0, 5.42, 36, 10.6, 0.14, 0.9)
   box(openZone, trim, 0, 4.82, 36, 9.8, 0.14, 0.6)
-  // East Sword-Trial Monoliths & Crags
+
+  // Layered Scholar-Rock Crags (山石峰簇 — stays strictly inside valley.js ROCKS radii!)
+  const rockR = rng(33917)
   for (let [mx, mz, mh, mr] of ROCKS) {
-    let rockCol = mh > 5 ? 0x4b525e : 0x595e66
-    let m = mesh(openZone, new T.DodecahedronGeometry(1, 0), rockCol, mx, mh * 0.42, mz)
-    m.scale.set(mr, mh * 0.55, mr * 0.85)
-    m.rotation.y = mx * 0.37 + mz * 0.19
+    const baseCol = mh > 5 ? 0x4b535e : 0x575d64
+    const main = mesh(openZone, new T.DodecahedronGeometry(1, 0), baseCol, mx, mh * 0.4, mz)
+    main.scale.set(mr * 0.88, mh * 0.52, mr * 0.78)
+    main.rotation.set((rockR() - 0.5) * 0.2, mx * 0.37 + mz * 0.19, (rockR() - 0.5) * 0.18)
+    // Secondary shoulder crag + mossy base boulder
+    const sub = mesh(openZone, new T.DodecahedronGeometry(1, 0), 0x3f474e, mx + mr * 0.32, mh * 0.2, mz - mr * 0.22)
+    sub.scale.set(mr * 0.52, mh * 0.28, mr * 0.48)
+    sub.rotation.y = rockR() * TAU
+    const mossCap = mesh(openZone, new T.DodecahedronGeometry(1, 0), 0x445342, mx - mr * 0.24, mh * 0.13, mz + mr * 0.24)
+    mossCap.scale.set(mr * 0.44, mh * 0.18, mr * 0.42)
   }
-  // Low mossy stone boundary walls at +-51m so the open valley feels naturally enclosed
+
+  // Traditional Jiangnan Courtyard Perimeter Walls (粉墙黛瓦 at +-52m)
   for (let side of [-1, 1]) {
-    box(openZone, moss, 0, 0.8, side * 52, 106, 2.2, 2.4)
-    box(openZone, moss, side * 52, 0.8, 0, 2.4, 2.2, 106)
+    // Stone base + white-plaster wall + dark grey tile roof coping
+    box(openZone, 0x4c5154, 0, 0.35, side * 52, 106, 0.7, 1.5)
+    box(openZone, plaster, 0, 1.45, side * 52, 105.5, 1.65, 1.2)
+    box(openZone, roof, 0, 2.38, side * 52, 106.4, 0.26, 1.85)
+    box(openZone, tile, 0, 2.55, side * 52, 106.2, 0.12, 1.25)
+
+    box(openZone, 0x4c5154, side * 52, 0.35, 0, 1.5, 0.7, 106)
+    box(openZone, plaster, side * 52, 1.45, 0, 1.2, 1.65, 105.5)
+    box(openZone, roof, side * 52, 2.38, 0, 1.85, 0.26, 106.4)
+    box(openZone, tile, side * 52, 2.55, 0, 1.25, 0.12, 106.2)
+
+    // Periodic dark-wood wall pilasters for architectural rhythm
+    for (let k = -48; k <= 48; k += 12) {
+      box(openZone, wood, k, 1.35, side * 51.35, 0.34, 2.1, 0.22)
+      box(openZone, wood, side * 51.35, 1.35, k, 0.22, 2.1, 0.34)
+    }
   }
   pack(openZone, true)
   openZone.children.forEach((o) => {
@@ -496,18 +675,22 @@ export function world(scene) {
     o.receiveShadow = true
   })
   // ==========================================================================
-  // 西南 · 芦滩旧渡（Southwest ferry）
+  // 西南 · 芦滩旧渡（Southwest ferry — painterly wuxia ground, causeways, mast, bamboo & reeds）
   // 南门岔口 → 车辙入芦苇 → 旧渡汀步 → 西岸观桥处 → 旧石堰 → 东岸竹径 → 西门
   // ==========================================================================
   const valley = group(scene, 'Southwest_Ferry')
   const vr = rng(77041)
-  function ribbon(parent, pts, width, color, y = 0.002, lateral = 0) {
+  const trailMat = new T.MeshLambertMaterial({ color: 0x8d7e65, side: T.DoubleSide })
+  applyTerrainShader(trailMat, 'earth')
+  const rutMat = new T.MeshLambertMaterial({ color: 0x4a3e31, side: T.DoubleSide })
+
+  function ribbon(parent, pts, width, materialOrColor, y = 0.003, lateral = 0) {
     const curve = new T.CatmullRomCurve3(
       pts.map(([x, z]) => new T.Vector3(x, y, z)),
       false,
       'centripetal',
     )
-    const n = Math.max(6, Math.ceil(curve.getLength() / 0.45))
+    const n = Math.max(8, Math.ceil(curve.getLength() / 0.42))
     const samples = curve.getSpacedPoints(n)
     const edges = [],
       idx = []
@@ -535,7 +718,7 @@ export function world(scene) {
     g.setAttribute('position', new T.Float32BufferAttribute(edges.flat(), 3))
     g.setIndex(idx)
     g.computeVertexNormals()
-    const m = mesh(parent, g, mat(color, true), 0, 0, 0)
+    const m = mesh(parent, g, materialOrColor.isMaterial ? materialOrColor : mat(materialOrColor, true), 0, 0, 0)
     m.castShadow = false
     m.receiveShadow = true
     return m
@@ -563,97 +746,116 @@ export function world(scene) {
     return best
   }
 
-  // Raised south-west ground. The stream strip between the two banks is left
-  // open so the existing water surface remains visible.
+  // Raised south-west ground with shared procedural earth/moss/riverbank moisture shader!
   for (const r of LAND) {
-    const m = box(
+    const m = mesh(
       valley,
-      r.color,
+      new T.BoxGeometry(r.x2 - r.x1, 0.2, r.z2 - r.z1),
+      earthMat,
       (r.x1 + r.x2) * 0.5,
       -0.11,
       (r.z1 + r.z2) * 0.5,
-      r.x2 - r.x1,
-      0.2,
-      r.z2 - r.z1,
     )
     m.castShadow = false
     m.receiveShadow = true
   }
 
-  // Old stone weir and shallow ferry causeway: flush stone tops at y = 0, deep
-  // water still blocked outside the crossing bands by valley.js.
-  function causeway(centerZ, half, palette, seed) {
+  // Old stone weir & shallow ferry stepping flagstones (flush at y = 0.00m + mossy stone edges & wooden mooring posts)
+  function causeway(centerZ, half, palette, seed, isFerry = false) {
     const cr = rng(seed)
-    const rows = [centerZ - half * 0.5, centerZ + half * 0.5]
+    const rows = [centerZ - half * 0.48, centerZ + half * 0.48]
     const cols = 8,
-      gap = 0.035,
+      gap = 0.06,
       span = 8.8
     const w = (span - gap * (cols - 1)) / cols
-    const depth = half - 0.02
+    const depth = half - 0.04
     for (let r = 0; r < 2; r++)
       for (let i = 0; i < cols; i++) {
         const x = -28.4 + w * 0.5 + i * (w + gap)
         const col = palette[Math.floor(cr() * palette.length)]
-        const m = box(valley, col, x, -0.05, rows[r], w, 0.1, depth)
-        m.rotation.y = (cr() - 0.5) * 0.035
+        const m = box(valley, col, x, -0.055, rows[r], w, 0.11, depth)
+        m.rotation.y = (cr() - 0.5) * 0.05
         m.castShadow = false
         m.receiveShadow = true
+        // Subtle submerged stone plinth underneath each flagstone
+        box(valley, 0x3b4442, x, -0.13, rows[r], w * 1.06, 0.08, depth * 1.06)
       }
+    // Weathered mooring stakes flanking the ferry landing (outside walkable band)
+    if (isFerry) {
+      for (const px of [-28.5, -19.5]) {
+        for (const sz of [-1, 1]) {
+          const post = cyl(valley, wood, px, 0.35, centerZ + sz * (half + 0.32), 0.075, 0.095, 0.92, 6)
+          post.rotation.z = (cr() - 0.5) * 0.12
+        }
+      }
+    }
   }
-  causeway(WEIR.z, WEIR.half, [0x7b786e, 0x878176, 0x706e65, 0x8c8475], 8811)
-  causeway(FERRY.z, FERRY.half, [0x817b6c, 0x8b836f, 0x777162, 0x908773], 8812)
+  causeway(WEIR.z, WEIR.half, [0x7c7a71, 0x888378, 0x6c6e66, 0x8c8577], 8811, false)
+  causeway(FERRY.z, FERRY.half, [0x827d6f, 0x8d8674, 0x767264, 0x918977], 8812, true)
 
-  // Worn dirt paths; the cart ruts only run from the south stone road into the
-  // reed beds and stop at the east ferry landing.
-  ribbon(valley, PATHS.forkTrail.points, PATHS.forkTrail.width, 0x8b795c, 0.002)
-  ribbon(valley, PATHS.westBank.points, PATHS.westBank.width, 0x847354, 0.002)
-  ribbon(valley, PATHS.observationToWeir.points, PATHS.observationToWeir.width, 0x827253, 0.0022)
-  ribbon(valley, PATHS.eastBamboo.points, PATHS.eastBamboo.width, 0x7d7457, 0.002)
-  ribbon(valley, PATHS.fightTrail.points, PATHS.fightTrail.width, 0x7c6e54, 0.0024)
+  // Worn earth paths with soft shaded trail material + scattered edge pebbles
+  ribbon(valley, PATHS.forkTrail.points, PATHS.forkTrail.width, trailMat, 0.003)
+  ribbon(valley, PATHS.westBank.points, PATHS.westBank.width, trailMat, 0.003)
+  ribbon(valley, PATHS.observationToWeir.points, PATHS.observationToWeir.width, trailMat, 0.0032)
+  ribbon(valley, PATHS.eastBamboo.points, PATHS.eastBamboo.width, trailMat, 0.003)
+  ribbon(valley, PATHS.fightTrail.points, PATHS.fightTrail.width, trailMat, 0.0034)
+  // Soft recessed cart wheel ruts leading from South Avenue into the reed ferry
   const rutPoints = [
     [1.4, 28.55],
     [0, 28.95],
     ...PATHS.forkTrail.points,
   ]
   for (const side of [-0.46, 0.46])
-    ribbon(valley, rutPoints, 0.14, 0x3f3327, 0.004, side)
-
-  // The two stones framing the fork ("石缝").
-  for (const [i, s] of FORK_STONES.entries()) {
-    const m = mesh(
-      valley,
-      new T.DodecahedronGeometry(1, 0),
-      i ? 0x57585c : 0x616166,
-      s.x,
-      s.h * 0.33,
-      s.z,
-    )
-    m.scale.set(s.r * 1.16, s.h * 0.63, s.r * 0.94)
-    m.rotation.y = 0.45 + i
+    ribbon(valley, rutPoints, 0.13, rutMat, 0.005, side)
+  // Scattered mossy path-edge pebbles & small stepping stones along trails (non-colliding ground detail)
+  for (const p of pathEntries) {
+    for (let i = 0; i < p.points.length - 1; i++) {
+      const [ax, az] = p.points[i],
+        [bx, bz] = p.points[i + 1]
+      const tx = bx - ax,
+        tz = bz - az,
+        l = Math.hypot(tx, tz) || 1
+      const nx = -tz / l,
+        nz = tx / l
+      for (let k = 0; k < 3; k++) {
+        const t = vr(),
+          side = vr() > 0.5 ? 1 : -1
+        const px = ax + tx * t + nx * side * (p.width * 0.48 + vr() * 0.35)
+        const pz = az + tz * t + nz * side * (p.width * 0.48 + vr() * 0.35)
+        const st = box(valley, vr() > 0.4 ? 0x6f6c64 : 0x5c5e56, px, 0.015, pz, 0.18 + vr() * 0.24, 0.045, 0.16 + vr() * 0.22)
+        st.rotation.y = vr() * TAU
+      }
+    }
   }
 
-  // Broken mast in the reeds beside the old ferry landing.
+  // The two weathered mossy stones framing the fork ("石缝")
+  for (const [i, s] of FORK_STONES.entries()) {
+    const m = mesh(valley, new T.DodecahedronGeometry(1, 0), i ? 0x54595c : 0x606264, s.x, s.h * 0.32, s.z)
+    m.scale.set(s.r * 1.12, s.h * 0.62, s.r * 0.92)
+    m.rotation.y = 0.45 + i
+    const cap = mesh(valley, new T.DodecahedronGeometry(1, 0), 0x465443, s.x + (i ? -0.14 : 0.14), s.h * 0.18, s.z + 0.1)
+    cap.scale.set(s.r * 0.58, s.h * 0.28, s.r * 0.52)
+  }
+
+  // Broken Mast & Half-Sunken Wooden Ferry Wreck in the reeds (断桅沉舟)
   {
     const m = group(valley, 'Broken_Mast', MAST.x, 0, MAST.z)
-    rod(m, 0x3d2b23, [0, 0.05, 0], [0.5, 4.05, 0.32], 0.18, 0.1, 6)
-    rod(m, 0x30221c, [0.5, 4.05, 0.32], [0.68, 4.7, 0.43], 0.085, 0.02, 5)
-    rod(m, 0x3a2920, [0.3, 3.28, 0.2], [1.46, 3.0, 0.56], 0.055, 0.028, 5)
-    rod(m, 0x2b201a, [0.03, 0.3, 0], [0.42, 0.14, 0.1], 0.1, 0.035, 5)
-    grid(m, 0x9c8a68, 5, 5, (u, v) => [
-      0.48 + u * 0.9 + 0.07 * Math.sin(v * 3 + u * 2.6),
-      3.18 - v * (1.14 - 0.3 * Math.abs(u - 0.5)),
-      0.28 + u * 0.36 + v * 0.16,
+    rod(m, 0x3b2a22, [0, 0.04, 0], [0.5, 4.05, 0.32], 0.18, 0.1, 7)
+    rod(m, 0x2c1f19, [0.5, 4.05, 0.32], [0.68, 4.72, 0.43], 0.085, 0.02, 5)
+    rod(m, 0x39281f, [0.3, 3.28, 0.2], [1.48, 3.0, 0.56], 0.055, 0.028, 5)
+    // Tattered wind-worn linen sailcloth
+    grid(m, 0xa89674, 6, 6, (u, v) => [
+      0.48 + u * 0.94 + 0.08 * Math.sin(v * 3.4 + u * 2.8),
+      3.18 - v * (1.22 - 0.34 * Math.abs(u - 0.5)),
+      0.28 + u * 0.38 + v * 0.18,
     ])
-    grid(m, 0x6f6047, 1, 4, (u, v) => [
-      0.48 + 0.04 * u + 0.07 * Math.sin(v * 3),
-      3.18 - v * 1.14,
-      0.28 + 0.02 * v,
-    ])
-    rod(m, 0x4b3b2b, [0.5, 4.0, 0.32], [-0.5, 0.45, 0.1], 0.018, 0.014, 4)
-    for (let i = 0; i < 3; i++) {
-      const p = box(m, i ? 0x4a3525 : 0x3b2a1e, -0.55 - i * 0.6, 0.13, 0.25 + i * 0.16, 1.1, 0.09, 0.28)
-      p.rotation.y = 0.35 - i * 0.42
-      p.rotation.z = 0.05
+    // Rigging rope & iron mast collar
+    rod(m, 0x4b3b2b, [0.5, 4.0, 0.32], [-0.55, 0.42, 0.1], 0.018, 0.014, 4)
+    cyl(m, 0x2a2f34, 0.25, 2.02, 0.16, 0.15, 0.15, 0.09, 8)
+    // Half-sunken weathered wooden boat ribs & prow planks beside mast
+    for (let i = 0; i < 4; i++) {
+      const p = box(m, i % 2 ? 0x4c3727 : 0x3b2a1e, -0.45 - i * 0.45, 0.12 + i * 0.02, 0.2 + i * 0.16, 1.35, 0.09, 0.28)
+      p.rotation.set(0.08, 0.32 - i * 0.22, 0.12)
     }
     pack(m, true)
     m.children.forEach((o) => {
@@ -662,7 +864,7 @@ export function world(scene) {
     })
   }
 
-  // Simple bamboo groves; each clump gets one small collision core in valley.js.
+  // Graceful Jiangnan Bamboo Groves (slender jointed culms + delicate lance-leaf sprays high above camera)
   function bamboo(c) {
     const g = group(valley, 'Bamboo', c.x, 0, c.z)
     const br = rng(c.seed)
@@ -671,35 +873,49 @@ export function world(scene) {
         d = Math.sqrt(br()) * c.spread
       const px = Math.cos(a) * d,
         pz = Math.sin(a) * d
-      const h = c.height * (0.82 + br() * 0.32)
+      const h = c.height * (0.86 + br() * 0.3)
+      const tiltX = (br() - 0.5) * 0.06,
+        tiltZ = (br() - 0.5) * 0.07
       const stalk = cyl(
         g,
-        i % 3 ? (i % 2 ? 0x4e7745 : 0x41683d) : 0x587f4a,
+        i % 3 ? (i % 2 ? 0x497343 : 0x3b5f39) : 0x557d49,
         px,
         h * 0.5,
         pz,
-        0.035,
-        0.062,
+        0.032,
+        0.056,
         h,
         6,
       )
-      stalk.rotation.z = (br() - 0.5) * 0.07
-      stalk.rotation.x = (br() - 0.5) * 0.05
-      for (let y = 0.48; y < h - 0.2; y += 0.56)
-        cyl(g, 0x2f4b31, px, y, pz, 0.066, 0.066, 0.032, 6)
-      const leaves = 4 + Math.floor(br() * 3)
-      for (let k = 0; k < leaves; k++) {
-        const leaf = mesh(
+      stalk.rotation.set(tiltX, 0, tiltZ)
+      for (let y = 0.48; y < h - 0.25; y += 0.52)
+        cyl(g, 0x2c472d, px + tiltZ * (y - h * 0.5), y, pz + tiltX * (y - h * 0.5), 0.06, 0.06, 0.028, 6)
+      // Delicate arching lance-shaped bamboo leaf sprays near crown (y > 0.72*h so camera stays clear)
+      const sprays = 6 + Math.floor(br() * 4)
+      for (let k = 0; k < sprays; k++) {
+        const ang = br() * TAU,
+          ly = h * (0.76 + br() * 0.23),
+          reach = 0.35 + br() * 0.55
+        const lx = px + Math.cos(ang) * reach * 0.65,
+          lz = pz + Math.sin(ang) * reach * 0.65
+        const blade = mesh(
           g,
-          new T.DodecahedronGeometry(1, 0),
-          br() > 0.52 ? 0x4f7b44 : 0x60884f,
-          px + (br() - 0.5) * 0.8,
-          h * (0.82 + br() * 0.17),
-          pz + (br() - 0.5) * 0.8,
+          geo(
+            [
+              [0, 0, 0],
+              [0.14, 0.04, 0.28],
+              [0, -0.06, 0.76],
+              [-0.14, 0.04, 0.28],
+            ],
+            [0, 1, 2, 0, 2, 3],
+          ),
+          mat(br() > 0.45 ? 0x4b7742 : 0x5f894e, true),
+          lx,
+          ly,
+          lz,
         )
-        leaf.scale.set(0.34 + br() * 0.3, 0.075 + br() * 0.09, 0.18 + br() * 0.18)
-        leaf.rotation.y = br() * TAU
-        leaf.rotation.z = (br() - 0.5) * 0.65
+        blade.rotation.set(0.18 + br() * 0.35, ang, (br() - 0.5) * 0.4)
+        blade.scale.setScalar(0.8 + br() * 0.55)
       }
     }
     pack(g, true)
@@ -710,27 +926,33 @@ export function world(scene) {
   }
   for (const c of BAMBOO) bamboo(c)
 
-  // Reeds keep the path ribbons and landmark bases readable.
+  // Arching Autumn Reeds with Golden Plumes (芦苇荡 + 芦花)
   {
     const reedGeo = geo(
       [
-        [-0.028, 0, 0],
-        [0.028, 0, 0],
-        [0.018, 0.82, 0.015],
-        [-0.018, 0.82, 0.015],
-        [0, 0, -0.028],
-        [0, 0, 0.028],
-        [0.018, 0.82, 0.02],
-        [0.018, 0.82, -0.02],
+        // Arching stalk + blade
+        [-0.026, 0, 0],
+        [0.026, 0, 0],
+        [0.022, 0.52, 0.04],
+        [-0.022, 0.52, 0.04],
+        [0.008, 0.96, 0.14],
+        [-0.008, 0.96, 0.14],
+        // Cross blade
+        [0, 0, -0.026],
+        [0, 0, 0.026],
+        [0.04, 0.48, 0.02],
+        [0.04, 0.48, -0.02],
+        [0.12, 0.88, 0.008],
+        [0.12, 0.88, -0.008],
       ],
-      [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+      [0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5, 6, 7, 8, 6, 8, 9, 9, 8, 10, 9, 10, 11],
     )
     const regions = [
       { x1: -20.45, x2: -4.6, z1: 21.5, z2: 43 },
       { x1: -47.5, x2: -27.5, z1: 23, z2: 43 },
       { x1: -20.35, x2: -13.5, z1: 15.6, z2: 21.2 },
     ]
-    const palette = [0x5d6b3d, 0x6d703f, 0x787044, 0x4f5e38, 0x8b7c50, 0x6c5d3c]
+    const palette = [0x677246, 0x7b7849, 0x8b7e51, 0x57633e, 0x9b8a5b, 0x766744]
     const blocked = [
       ...TREES.map(([x, z, k]) => [x, z, 0.52 * k + 0.1]),
       ...ROCKS.map(([x, z, mh, mr]) => [x, z, 0.78 * mr]),
@@ -741,21 +963,28 @@ export function world(scene) {
       ...GUARDS.map((g) => [g.x, g.z, 1.25]),
       [-40, 21, 1.8],
     ]
-    const total = 900
+    const total = 1100
     const reeds = new T.InstancedMesh(
       reedGeo,
-      new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide }),
+      new T.MeshLambertMaterial({ color: 0xffffff, side: T.DoubleSide }),
       total,
+    )
+    const plumeGeo = new T.ConeGeometry(0.022, 0.22, 5)
+    const plumes = new T.InstancedMesh(
+      plumeGeo,
+      new T.MeshLambertMaterial({ color: 0xc2b08e }),
+      420,
     )
     const dummy = new T.Object3D()
     const color = new T.Color()
     let placed = 0,
+      plumeCount = 0,
       attempts = 0
-    while (placed < total && attempts++ < 16000) {
+    while (placed < total && attempts++ < 20000) {
       const r = regions[Math.floor(vr() * regions.length)]
       const x = r.x1 + vr() * (r.x2 - r.x1),
         z = r.z1 + vr() * (r.z2 - r.z1)
-      if (pathClearance(x, z) < 1.0) continue
+      if (pathClearance(x, z) < 0.95) continue
       let ok = true
       for (const [bx, bz, br] of blocked) {
         if (Math.hypot(x - bx, z - bz) < br + 0.55) {
@@ -764,21 +993,34 @@ export function world(scene) {
         }
       }
       if (!ok) continue
-      const h = 0.72 + vr() * 0.94
+      const h = 0.78 + vr() * 0.96,
+        rotY = vr() * TAU,
+        sc = 0.75 + vr() * 0.55
       dummy.position.set(x, -0.005, z)
-      dummy.rotation.y = vr() * TAU
-      dummy.scale.set(0.7 + vr() * 0.55, h, 0.7 + vr() * 0.55)
+      dummy.rotation.set((vr() - 0.5) * 0.14, rotY, (vr() - 0.5) * 0.14)
+      dummy.scale.set(sc, h, sc)
       dummy.updateMatrix()
       reeds.setMatrixAt(placed, dummy.matrix)
-      color.setHex(palette[Math.floor(vr() * palette.length)]).multiplyScalar(0.82 + vr() * 0.32)
+      color.setHex(palette[Math.floor(vr() * palette.length)]).multiplyScalar(0.84 + vr() * 0.28)
       reeds.setColorAt(placed, color)
+      // Add soft golden-white reed feather plumes on tall stalks
+      if (h > 1.12 && plumeCount < 420) {
+        dummy.position.set(x + Math.sin(rotY) * 0.12 * sc, h * 0.94, z + Math.cos(rotY) * 0.12 * sc)
+        dummy.rotation.set(0.28, rotY, 0.14)
+        dummy.scale.set(0.9 + vr() * 0.4, 0.9 + vr() * 0.45, 0.9 + vr() * 0.4)
+        dummy.updateMatrix()
+        plumes.setMatrixAt(plumeCount++, dummy.matrix)
+      }
       placed++
     }
     reeds.count = placed
     reeds.instanceMatrix.needsUpdate = true
     if (reeds.instanceColor) reeds.instanceColor.needsUpdate = true
     reeds.frustumCulled = false
-    valley.add(reeds)
+    plumes.count = plumeCount
+    plumes.instanceMatrix.needsUpdate = true
+    plumes.frustumCulled = false
+    valley.add(reeds, plumes)
   }
   // Gnarled limbs and layered, faceted maple crowns
   function maple(x, z, k) {
@@ -849,17 +1091,31 @@ export function world(scene) {
   }
   for (let row of TREES) maple(...row)
   let scatter = group(scene, 'Scattered_Leaves')
-  for (let i = 0; i < 950; i++) {
+  for (let i = 0; i < 1500; i++) {
     let a = rr(0, TAU),
-      r = 15 * (1 - rand() ** 3),
-      x = Math.sin(a) * r,
+      x,
+      z,
+      y = 0.019
+    if (i < 950) {
+      let r = 15 * (1 - rand() ** 3)
+      x = Math.sin(a) * r
       z = Math.cos(a) * r
-    if (rand() < 0.74) {
-      x = rr(-14.9, 14.9)
-      z = rr(-14.9, 14.9)
-      if (Math.max(Math.abs(x), Math.abs(z)) < 10) continue
+      if (rand() < 0.74) {
+        x = rr(-14.9, 14.9)
+        z = rr(-14.9, 14.9)
+        if (Math.max(Math.abs(x), Math.abs(z)) < 10) continue
+      }
+    } else {
+      // Scatter fallen autumn maple leaves across the outer valley, avenues & southwest ferry
+      x = rr(-46, 44)
+      z = rr(-44, 44)
+      if (Math.abs(x) < 15 && Math.abs(z) < 15) continue
+      if (x > -27.5 && x < -20.5) {
+        if (Math.abs(z) < 3.4) y = 0.214
+        else continue
+      }
     }
-    let l = rr(0.034, 0.145),
+    let l = rr(0.04, 0.16),
       m = mesh(
         scatter,
         geo(
@@ -873,7 +1129,7 @@ export function world(scene) {
         ),
         pick([0xba3118, 0xe88221, 0x8b2b19, 0xbb571e]),
         x,
-        0.019,
+        y,
         z,
       )
     m.rotation.y = a
@@ -907,6 +1163,7 @@ export function world(scene) {
   flying.frustumCulled = false
   scene.add(flying)
   return function update(t, camera) {
+    openWaterUniforms.uTime.value = t
     sky.position.copy(camera.position)
     for (let p of trees)
       p.visible = Math.hypot(camera.position.x - p.position.x, camera.position.z - p.position.z) > 3.1
