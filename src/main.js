@@ -2,6 +2,7 @@ import {examples} from './regions.js'
 import {jumpHeight} from './mechanics.js'
 import { T, V, PI, clamp, mix } from './mesh.js'
 import { world } from './world.js'
+import * as valleyMap from './valley.js'
 import { battle, turn } from './battle.js'
 import { pose, duration, names } from './motion.js'
 import { initAudio, mute, sfx } from './effects.js'
@@ -151,6 +152,22 @@ const ui = {
 }
 const game = battle(scene, ui),
   { h, st, enemies } = game
+if (location.hash === '#ds01') {
+  window.__ds01 = {
+    get mode() {
+      return mode
+    },
+    get ended() {
+      return st.ended
+    },
+    game,
+    st,
+    h,
+    enemies,
+    cam,
+    valley: valleyMap,
+  }
+}
 // The ink and frost fragments declare mediump. Match their shared uWrap
 // uniform in the vertex stage before Three.js links the pooled materials.
 scene.getObjectByName('FX')?.traverse(({ material }) => {
@@ -239,7 +256,7 @@ const STAGES = [
     diff: '自由探索 · 5 强敌',
     foe: '哨卫 / 寒溪双卫 / 石林刀卫 / 镇关使',
     mode: '无缝大地图自由清剿',
-    desc: '打通枫隐台四方门廊，可自由奔行至南·枫门古道、西·寒溪竹桥、东·试剑石林与北·镇关御阶，按任意顺序清剿强敌。',
+    desc: '打通枫隐台四方门廊，可自由奔行至南·枫门古道、西·寒溪竹桥、东·试剑石林与北·镇关御阶，按任意顺序清剿强敌。穿过南门楼后，岔口右侧车辙通向西南芦滩旧渡，过溪后可绕开桥头双卫，沿旧石堰与东岸竹径回西门。',
     x: 475,
     y: 165,
     kind: 'grand',
@@ -389,10 +406,13 @@ function overlay(type) {
       ? '前往下一关'
       : '再战一局'
     : paused
-      ? '继续试炼'
+      ? st.open && st.cleared
+        ? '继续游览'
+        : '继续试炼'
       : '我知道了'
   $('toMap').hidden = type === 'help'
   $('quit').hidden = type === 'help'
+  $('settle').hidden = !(paused && st.open && st.cleared)
   $('help').hidden = true
 }
 function resume() {
@@ -489,6 +509,10 @@ $('back').onclick = $('quit').onclick = $('mapBack').onclick = menu
 $('mapEnter').onclick = () => launchStage(currentStageId)
 $('toMap').onclick = () => openMap(win && getStage(currentStageId).next ? getStage(currentStageId).next : currentStageId)
 $('continue').onclick = resume
+$('settle').onclick = () => {
+  if (!st.open || !st.cleared) return
+  if (game.settle()) ui.finish(true)
+}
 $('help').onclick = () => overlay('help')
 $('sound').onclick = () => {
   initAudio()
@@ -656,13 +680,7 @@ function hud(dt) {
   setText('hptext', h.hp + ' / ' + h.max)
   $('health').style.width = (h.hp / h.max) * 100 + '%'
   $('stam').style.width = h.energy + '%'
-  const zoneName = (p) => {
-    if (p.z > 16) return '南 · 枫门古道'
-    if (p.z < -16) return '北 · 镇关御阶'
-    if (p.x < -16) return '西 · 寒溪竹桥'
-    if (p.x > 16) return '东 · 试剑石林'
-    return '中央 · 枫隐台'
-  }
+  const zoneName = (p) => valleyMap.placeAt(p.x, p.z)
   setText(
     'round',
     st.practice
@@ -678,7 +696,7 @@ function hud(dt) {
     st.practice
       ? '累计伤害　' + st.damage
       : st.open
-        ? '开放探索　已清剿 ' + st.kills + ' / 5'
+        ? '开放探索　已清剿 ' + st.kills + ' / 5' + (st.cleared ? '　可继续游览或按 P 结算' : '')
         : st.next
           ? '下一轮即将开始'
           : '击败' + ['', '赤衣哨卫', '左右双卫', '镇关使'][st.round],
@@ -690,26 +708,95 @@ function hud(dt) {
       w = mm.width,
       c = w / 2,
       sc = (w * 0.44) / 50
+    const mx = (x) => c + x * sc,
+      mz = (z) => c + z * sc
     ctx.clearRect(0, 0, w, w)
-    ctx.fillStyle = '#182b37'
-    ctx.fillRect(c - 15 * sc, c - 15 * sc, 30 * sc, 30 * sc)
+    ctx.fillStyle = '#101e28'
+    ctx.fillRect(0, 0, w, w)
+    // 西南新地形
+    ctx.fillStyle = '#343a2f'
+    for (const r of valleyMap.LAND)
+      ctx.fillRect(mx(r.x1), mz(r.z1), (r.x2 - r.x1) * sc, (r.z2 - r.z1) * sc)
+    // 枫隐台、大道与寒溪
+    ctx.fillStyle = '#263b46'
+    ctx.fillRect(mx(-15), mz(-15), 30 * sc, 30 * sc)
+    ctx.strokeStyle = '#edc88888'
+    ctx.lineWidth = 1
+    ctx.strokeRect(mx(-15), mz(-15), 30 * sc, 30 * sc)
     ctx.fillStyle = '#243a47'
-    ctx.fillRect(c - 4 * sc, c - 48 * sc, 8 * sc, 96 * sc)
-    ctx.fillRect(c - 48 * sc, c - 4 * sc, 96 * sc, 8 * sc)
-    ctx.fillStyle = '#4fa6ad99'
-    ctx.fillRect(c - 27 * sc, c - 48 * sc, 6 * sc, 96 * sc)
+    ctx.fillRect(mx(-3.8), mz(-50), 7.6 * sc, 100 * sc)
+    ctx.fillRect(mx(-50), mz(-3.8), 100 * sc, 7.6 * sc)
+    ctx.fillStyle = '#3c8a9499'
+    ctx.fillRect(mx(valleyMap.STREAM.x1), mz(valleyMap.STREAM.z1), 6.4 * sc, 100.8 * sc)
+    // 竹桥、旧石堰、旧渡
+    ctx.fillStyle = '#b8a273'
+    ctx.fillRect(mx(valleyMap.BRIDGE.x1), mz(valleyMap.BRIDGE.z1), 9.2 * sc, 7.8 * sc)
+    ctx.fillStyle = '#9e9175'
+    ctx.fillRect(mx(-27.2), mz(valleyMap.WEIR.z - valleyMap.WEIR.half), 6.4 * sc, valleyMap.WEIR.half * 2 * sc)
+    ctx.fillRect(mx(-27.2), mz(valleyMap.FERRY.z - valleyMap.FERRY.half), 6.4 * sc, valleyMap.FERRY.half * 2 * sc)
+    // 地图上的实际通路
+    ctx.strokeStyle = '#d0ad70'
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    for (const p of Object.values(valleyMap.PATHS)) {
+      ctx.lineWidth = Math.max(1.1, p.width * sc * 0.75)
+      ctx.beginPath()
+      p.points.forEach(([x, z], i) => (i ? ctx.lineTo(mx(x), mz(z)) : ctx.moveTo(mx(x), mz(z))))
+      ctx.stroke()
+    }
+    // 守敌实际警戒圈（回守状态为青、追击为亮黄）
+    for (const e of enemies) {
+      if (e.dead) continue
+      const r = (e.alert || 15.5) * sc
+      ctx.beginPath()
+      ctx.arc(mx(e.p.x), mz(e.p.z), r, 0, Math.PI * 2)
+      ctx.setLineDash([2, 3])
+      ctx.lineWidth = 0.9
+      ctx.strokeStyle =
+        e.state === 'chase' ? '#ffbd54cc' : e.state === 'return' ? '#8fe8cd99' : '#ff6a3d66'
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+    // 地名（短标）
+    ctx.font = '8px KaiTi, STKaiti, serif'
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#f4e2c0d9'
+    for (const [label, x, z] of [
+      ['枫隐台', 0, 2],
+      ['南门', 0, 24.6],
+      ['旧渡', -24, 32.2],
+      ['石堰', -24, 21],
+      ['观桥', -40, 21],
+      ['竹径', -18.1, 10.5],
+      ['西门', -15.2, -2.4],
+    ])
+      ctx.fillText(label, mx(x), mz(z))
+    // 脱战/观察点
+    ctx.save()
+    ctx.translate(mx(-40), mz(21))
+    ctx.rotate(Math.PI / 4)
+    ctx.strokeStyle = '#96f0d4'
+    ctx.lineWidth = 1.2
+    ctx.strokeRect(-2.4, -2.4, 4.8, 4.8)
+    ctx.restore()
     for (let e of enemies) {
       if (e.dead) continue
-      ctx.fillStyle = e.type === 2 ? '#ffd166' : '#ff5a36'
+      const chase = e.state === 'chase'
+      ctx.fillStyle = chase ? '#ffe08a' : e.type === 2 ? '#ffd166' : '#ff5a36'
       ctx.beginPath()
-      ctx.arc(c + e.p.x * sc, c + e.p.z * sc, e.type === 2 ? 4.2 : 3, 0, Math.PI * 2)
+      ctx.arc(mx(e.p.x), mz(e.p.z), e.type === 2 ? 4.2 : 3, 0, Math.PI * 2)
       ctx.fill()
+      ctx.strokeStyle = '#1b1010cc'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.arc(mx(e.home?.x ?? e.p.x), mz(e.home?.z ?? e.p.z), 1.5, 0, Math.PI * 2)
+      ctx.stroke()
     }
-    const px = c + h.p.x * sc,
-      pz = c + h.p.z * sc
+    const px = mx(h.p.x),
+      pz = mz(h.p.z)
     ctx.fillStyle = '#76fff3'
     ctx.beginPath()
-    ctx.arc(px, pz, 3.6, 0, Math.PI * 2)
+    ctx.arc(px, pz, 3.8, 0, Math.PI * 2)
     ctx.fill()
     ctx.strokeStyle = '#76fff3cc'
     ctx.lineWidth = 1.6
@@ -728,6 +815,7 @@ function hud(dt) {
     el.classList.toggle('cool', cd > 0)
     el.querySelector('em').textContent = cd > 0 ? cd.toFixed(1) : ''
   }
+  const labelCandidates = []
   for (let e of enemies) {
     let el = labels.get(e)
     if (!el) {
@@ -736,8 +824,33 @@ function hud(dt) {
       labels.set(e, el)
       $('enemyLayer').append(el)
     }
-    project(el, e.p.clone().add(V(0, e.type === 2 ? 2.74 : 2.23, 0)))
-    if (e.dead) el.hidden = true
+    const labelAt = e.p.clone().add(V(0, e.type === 2 ? 2.74 : 2.23, 0))
+    project(el, labelAt)
+    // In open exploration only nearby, visible guards show a nameplate and
+    // health bar. Far guards and guards behind rocks, trees, railings or a
+    // wall stay silent until the player can actually see them.
+    let hideLabel = e.dead
+    if (st.open && !hideLabel) {
+      const distance = Math.hypot(e.p.x - h.p.x, e.p.z - h.p.z)
+      if (distance > 26) hideLabel = true
+      else {
+        const ray = labelAt.clone().sub(cam.position)
+        const len = ray.length()
+        if (len > 0.02) {
+          const clear = valleyMap.cameraLimit(
+            cam.position.x,
+            cam.position.y,
+            cam.position.z,
+            ray.x / len,
+            ray.y / len,
+            ray.z / len,
+            len,
+          )
+          if (clear < len - 0.3) hideLabel = true
+        }
+      }
+    }
+    if (hideLabel) el.hidden = true
     el.classList.toggle('targeted', st.lock === e)
     el.children[0].textContent = e.warning.visible
       ? e.act === 'cleave'
@@ -749,6 +862,30 @@ function hud(dt) {
     el.children[1].textContent = (st.lock === e ? '◆  ' : '') + e.name
     el.children[2].classList.toggle('boss', e.type === 2)
     el.querySelector('i').style.width = (e.hp / e.max) * 100 + '%'
+    if (!el.hidden && st.open) {
+      const p = labelAt.clone().project(cam)
+      labelCandidates.push({
+        el,
+        x: p.x,
+        y: p.y,
+        priority: st.lock === e ? 0 : e.state === 'chase' || e.state === 'return' ? 1 : 2,
+        distance: Math.hypot(e.p.x - h.p.x, e.p.z - h.p.z),
+      })
+    }
+  }
+  if (st.open) {
+    // At observation distance the twin guards can project almost onto the same
+    // pixel. Keep the locked/active/closer label and hide only the overlapping
+    // duplicate, so two bars never pile into one unreadable stack.
+    labelCandidates.sort((a, b) => a.priority - b.priority || a.distance - b.distance)
+    const placed = []
+    for (const c of labelCandidates) {
+      if (placed.some((q) => Math.abs(q.x - c.x) < 0.18 && Math.abs(q.y - c.y) < 0.085)) {
+        c.el.hidden = true
+      } else {
+        placed.push(c)
+      }
+    }
   }
   for (let i = numbers.length - 1; i >= 0; i--) {
     let n = numbers[i]
@@ -771,7 +908,9 @@ function camera(play, viewing, dt) {
     const fwd = V(Math.sin(a), 0, -Math.cos(a)),
       side = V(Math.cos(a), 0, Math.sin(a))
     const target = h.p.clone().addScaledVector(side, Math.min(0.82, radius * 0.15))
-    target.y = 1.24 + h.p.y * 0.51
+    const ground = st.open ? valleyMap.heightAt(h.p.x, h.p.z) : 0
+    const air = Math.max(0, h.p.y - ground)
+    target.y = ground + 1.24 + air * 0.51
     const reach = radius * Math.cos(p)
     let dist = reach
     const edgeLimit = st.open ? 50.8 : 15.18
@@ -779,12 +918,41 @@ function camera(play, viewing, dt) {
       const dir = -fwd[axis]
       if (Math.abs(dir) > 1e-5) dist = Math.min(dist, (edgeLimit - Math.sign(dir) * target[axis]) / Math.abs(dir))
     }
-    const cut = reach - dist
-    cam.position.copy(target).addScaledVector(fwd, -dist)
-    const height = target.y + Math.sin(p) * radius
-    const rise = Math.min(2.3, cut * 0.64)
-    cam.position.y = Math.max(0.24, height) + rise
-    target.y += Math.max(0, 0.24 - height) * 0.44
+    const pose = () => {
+      const cut = reach - dist
+      const height = target.y + Math.sin(p) * radius
+      const rise = Math.min(2.3, cut * 0.64)
+      const pos = target.clone().addScaledVector(fwd, -dist)
+      const floor = st.open ? Math.max(0.24, valleyMap.heightAt(pos.x, pos.z) + 0.28) : 0.24
+      pos.y = Math.max(floor, height) + rise
+      return { pos, cut, height, floor }
+    }
+    // In the open valley, pull the camera in front of tree trunks, rocks, the
+    // bridge rails and the courtyard rails instead of letting them hide 沈砚.
+    if (st.open) {
+      for (let i = 0; i < 3; i++) {
+        const { pos } = pose()
+        const ray = pos.clone().sub(target)
+        const len = ray.length()
+        if (len < 0.02) break
+        const clear = valleyMap.cameraLimit(
+          target.x,
+          target.y,
+          target.z,
+          ray.x / len,
+          ray.y / len,
+          ray.z / len,
+          len,
+        )
+        if (clear >= len - 0.03) break
+        const next = Math.max(0.35, dist * Math.max(0.16, clear / len))
+        if (next >= dist - 0.01) break
+        dist = next
+      }
+    }
+    const shot = pose()
+    cam.position.copy(shot.pos)
+    target.y += Math.max(0, shot.floor - shot.height) * 0.44
     // Damped directional recoil in camera space. No input yaw/pitch changes.
     const age=st.kickAge
     const kick=ren.software||age>.27?0:st.shake*Math.exp(-age*10)
@@ -794,7 +962,7 @@ function camera(play, viewing, dt) {
     target.addScaledVector(side,st.kickX*impulse*.19)
     target.y+=st.kickY*impulse*.24
     cam.lookAt(target)
-    cam.fov=57-kick*8+Math.min(12,cut*4)
+    cam.fov=57-kick*8+Math.min(12,shot.cut*4)
   } else {
     const a = viewing ? 0.05 : 0.68
     let r =

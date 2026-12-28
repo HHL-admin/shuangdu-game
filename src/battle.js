@@ -6,6 +6,7 @@ import { T, V, PI, TAU, group, mesh, clamp, mix, smooth } from './mesh.js'
 import { warrior } from './warrior.js'
 import { pose, duration, transfer, prepareCatch } from './motion.js'
 import { effects, sfx } from './effects.js'
+import { GUARDS, LIMIT, heightAt, resolve, segmentCrossesWater } from './valley.js'
 const ice = 0x67faff,
   ember = 0xff592a,
   yellow = 0xffcf71
@@ -63,6 +64,7 @@ export function battle(scene, ui) {
     buffer: 0, follow:0,
     combo: 0,
     comboTime: 0,
+    cleared: false,
   }
   function fighter(type, name, hp, x, z) {
     let a = warrior(type),
@@ -111,6 +113,15 @@ export function battle(scene, ui) {
       step: 0,
       attackCount: 0,
       serial:0, queued:false, linked:false,contact:null,reaction:null,block:null,flinch:null,
+      home: null,
+      state: 'post',
+      alert: 15.5,
+      leash: 17,
+      postYaw: 0,
+      aggro: false,
+      radius: type === 2 ? 0.42 : 0.34,
+      airHeight: 0,
+      grounded: true,
     }
   }
   const h = fighter(0, '沈砚', 150, 0, 0)
@@ -140,6 +151,7 @@ export function battle(scene, ui) {
       buffer: 0, follow:0,
       combo: 0,
       comboTime: 0,
+      cleared: false,
     })
     Object.assign(h, {
       hp: h.max,
@@ -159,6 +171,8 @@ export function battle(scene, ui) {
     if(h.a._anim){h.a._anim.lastTime=-1;h.a._anim.lastAction=null}
     for(const l of h.a.limbs)l.contact=null
     h.p.set(0, 0, isOpen ? 4 : 6)
+    h.airHeight = 0
+    h.grounded = true
     h.o.rotation.y = PI
     h.push.set(0, 0, 0)
     h.o.visible = h.shadow.visible = true
@@ -196,17 +210,26 @@ export function battle(scene, ui) {
     let m = st.round
     if (st.open) {
       enemies.push(
-        fighter(1, '枫门哨卫', 112, 0, 29),
-        fighter(1, '寒溪左卫', 112, -31, -2.6),
-        fighter(1, '寒溪右卫', 112, -31, 2.6),
-        fighter(1, '石林刀卫', 124, 32, 0),
-        fighter(2, '镇关使 · 玄獠', 325, 0, -37),
+        fighter(1, '枫门哨卫', 112, GUARDS[0].x, GUARDS[0].z),
+        fighter(1, '寒溪左卫', 112, GUARDS[1].x, GUARDS[1].z),
+        fighter(1, '寒溪右卫', 112, GUARDS[2].x, GUARDS[2].z),
+        fighter(1, '石林刀卫', 124, GUARDS[3].x, GUARDS[3].z),
+        fighter(2, '镇关使 · 玄獠', 325, GUARDS[4].x, GUARDS[4].z),
       )
-      for (let e of enemies) {
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i],
+          g = GUARDS[i]
+        e.home = { x: g.x, z: g.z }
+        e.postYaw = g.yaw
+        e.alert = g.alert
+        e.leash = g.leash
+        e.state = 'post'
+        e.aggro = false
+        e.o.rotation.y = g.yaw
+        e.p.y = heightAt(g.x, g.z)
         fx.ring(e.p, ember, 2, 0.7)
-        e.o.rotation.y = angle(diff(e, h))
       }
-      ui.banner('枫隐山河 · 开放探索', '四方关隘皆可自由穿行，清剿 5 名守关强敌')
+      ui.banner('枫隐山河 · 开放探索', '南门岔口与西南旧渡皆可自由穿行，清剿 5 名守关强敌')
       return
     }
     if (st.practice) enemies.push(fighter(1, '试剑傀儡', 999, 0, 1))
@@ -297,7 +320,7 @@ export function battle(scene, ui) {
     let e = find(),
       dir = input()
     if (act === 'jump') {
-      if (h.p.y > 0.01) return
+      if (h.airHeight > 0.01) return
       h.vy = 6.55
       sfx('jump')
       return
@@ -381,6 +404,10 @@ export function battle(scene, ui) {
       return
     }
     const foe = b !== h
+    if (st.open && foe && b.home) {
+      b.state = 'chase'
+      b.aggro = true
+    }
     b.hp = Math.max(0, b.hp - damage)
     if (foe) {
       st.damage += damage
@@ -426,7 +453,7 @@ export function battle(scene, ui) {
       b.stun = Math.max(b.stun, foe ? (heavy ? 0.62 : 0.27) : 0.235)
       reaction.origin=b.p.clone()
       reaction.landing=b.p.clone().addScaledVector(b.push,1/7.6)
-      const lim = st.open ? 48.0 : 13.6
+      const lim = st.open ? LIMIT : 13.6
       for(const axis of ['x','z'])reaction.landing[axis]=clamp(reaction.landing[axis],-lim,lim)
       start(b,'hurt',counter?.69:foe?(heavy?.50:.32):.25)
       b.reaction=reaction
@@ -615,6 +642,55 @@ export function battle(scene, ui) {
         f.o.rotation.y = turn(f.o.rotation.y, angle(dir), 1 - Math.exp(-dt * 7))
       return 0
     }
+    if (st.open && f.home) {
+      if (f.state === 'post') {
+        if (d <= f.alert) {
+          f.state = 'chase'
+          f.aggro = true
+        } else {
+          f.o.rotation.y = turn(f.o.rotation.y, f.postYaw, 1 - Math.exp(-dt * 7))
+          return 0
+        }
+      } else if (f.state === 'return') {
+        // Returning guards ignore a player waiting outside their post's alert
+        // circle, even when they pass close by. Stepping back into that circle
+        // (or striking them) re-engages the chase.
+        if (Math.hypot(h.p.x - f.home.x, h.p.z - f.home.z) <= f.alert) {
+          f.state = 'chase'
+          f.aggro = true
+        } else {
+          const hx = f.home.x - f.p.x,
+            hz = f.home.z - f.p.z,
+            hd = Math.hypot(hx, hz)
+          if (hd <= 0.06) {
+            f.p.x = f.home.x
+            f.p.z = f.home.z
+            f.state = 'post'
+            f.aggro = false
+            f.o.rotation.y = turn(f.o.rotation.y, f.postYaw, 1 - Math.exp(-dt * 7))
+            return 0
+          }
+          const speed = boss ? 3.89 : 3.05
+          f.p.x += (hx / hd) * Math.min(hd, speed * dt)
+          f.p.z += (hz / hd) * Math.min(hd, speed * dt)
+          f.o.rotation.y = turn(f.o.rotation.y, Math.atan2(hx, hz), 1 - Math.exp(-dt * 10))
+          return 0.9
+        }
+      } else if (f.state === 'chase') {
+        // A guard that has been lured away returns to its post after the leash
+        // or when the straight line would take it through deep water. Damage
+        // alone is never a standing aggro trigger, so waiting at the safe point
+        // does not restart the chase ten seconds later.
+        if (
+          Math.hypot(f.p.x - f.home.x, f.p.z - f.home.z) > f.leash ||
+          segmentCrossesWater(f.p.x, f.p.z, h.p.x, h.p.z)
+        ) {
+          f.state = 'return'
+          f.aggro = false
+          return 0
+        }
+      }
+    }
     f.o.rotation.y = turn(f.o.rotation.y, angle(dir), 1 - Math.exp(-dt * 10))
     if (d < (boss ? 3.22 : 2.32) && f.wait <= 0) {
       if (boss && f.attackCount % 3 === 2) {
@@ -632,10 +708,6 @@ export function battle(scene, ui) {
       f.wait = f.dur + (boss ? 0.34 : 0.72) + Math.random() * 0.42
       return 0
     }
-    if (st.open && !f.aggro) {
-      if (d < 15.5 || f.hp < f.max) f.aggro = true
-      else return 0
-    }
     if (d > 1.74) {
       f.p.addScaledVector(dir, dt * (boss ? 3.89 : 2.69))
       return 0.69
@@ -650,7 +722,7 @@ export function battle(scene, ui) {
     f.walk = mix(f.walk, walk, 1 - Math.exp(-dt * 17))
     f.driving=!!walk
     if(f!==h)f.phase+=dt*TAU/duration.run*f.walk
-    if (f === h && f.walk > 0.4 && f.p.y < 0.02) {
+    if (f === h && f.walk > 0.4 && f.airHeight < 0.02) {
       f.step -= dt
       if (f.step <= 0) {
         sfx('step')
@@ -658,17 +730,6 @@ export function battle(scene, ui) {
       }
     }
     if(f===h)f.landing=Math.min(1,f.landing+dt/.235)
-    const airborne=f.p.y>0
-    f.vy -= 16.2 * dt
-    f.p.y += f.vy * dt
-    if (f.p.y < 0) {
-      if(f===h&&airborne){
-        f.landing=clamp(f.p.y/f.vy/.235)
-        f.impact=clamp(-f.vy/6.55,.2,1.18)
-      }
-      f.vy = 0
-      f.p.y = 0
-    }
     let pushTime=dt
     if(f.reaction){
       const t=st.time-f.reaction.start
@@ -683,8 +744,45 @@ export function battle(scene, ui) {
       if (f.u >= 1 && !f.dead) f.act = ''
     }
   }
+  const STEP = 0.26
+  function settle(f, dt) {
+    const gy = st.open ? heightAt(f.p.x, f.p.z) : 0
+    f.ground = gy
+    const wasAir = f.airHeight > 0.001
+    const wasGrounded = f.grounded && f.vy <= 0.001
+    // Step onto the raised west bridge without losing the foot plane.
+    if (f.p.y < gy - 0.0001 && gy - f.p.y <= STEP) {
+      f.p.y = gy
+      f.vy = Math.max(0, f.vy)
+    }
+    if (wasGrounded) {
+      if (f.p.y <= gy + 0.0001) {
+        f.p.y = gy
+        f.vy = 0
+      } else if (f.p.y - gy <= STEP) {
+        f.p.y = gy
+        f.vy = 0
+      } else {
+        f.vy -= 16.2 * dt
+        f.p.y += f.vy * dt
+      }
+    } else {
+      f.vy -= 16.2 * dt
+      f.p.y += f.vy * dt
+    }
+    if (f.p.y <= gy) {
+      if (wasAir && f.vy < 0 && f === h) {
+        f.landing = clamp((gy - f.p.y) / (-f.vy) / 0.235)
+        f.impact = clamp(-f.vy / 6.55, 0.2, 1.18)
+      }
+      f.vy = 0
+      f.p.y = gy
+    }
+    f.airHeight = Math.max(0, f.p.y - gy)
+    f.grounded = f.airHeight <= 0.0001
+  }
   function animate(f) {
-    let jump = f === h && f.p.y > 0 && !f.act
+    let jump = f === h && f.airHeight > 0 && !f.act
     const blocked=f.reaction?.start===st.time&&f.reaction.deflected
     // Resolve the incoming blade on the contact frame before its owner recoils.
     let action=blocked||f.act||(jump?'jump':'idle')
@@ -719,9 +817,9 @@ export function battle(scene, ui) {
       fx.streak(f.trail, inner, outer, f.type ? ember : ice)
       f.trail = { inner, outer }
     } else f.trail = null
-    f.shadow.position.set(f.p.x, 0.026, f.p.z)
+    f.shadow.position.set(f.p.x, (f.ground || 0) + 0.026, f.p.z)
     f.shadow.scale.set(0.49, 0.335, 1)
-    f.shadow.material.opacity = 0.44 - 0.17 * f.p.y
+    f.shadow.material.opacity = 0.44 - 0.17 * f.airHeight
     f.target.visible = f === st.lock
     f.target.position.copy(f.shadow.position)
     f.warning.visible =
@@ -760,6 +858,10 @@ export function battle(scene, ui) {
     flashes.tick(dt)
     let group = [h, ...enemies]
     const x=h.p.x,z=h.p.z
+    for (let f of group) {
+      f.prevX = f.p.x
+      f.prevZ = f.p.z
+    }
     for (let f of group) move(f, dt)
     for (let i = 0; i < group.length; i++) {
       let a = group[i]
@@ -767,16 +869,24 @@ export function battle(scene, ui) {
         let b = group[j],
           v = diff(a, b),
           d = v.length()
-        if (d < 1.05 && !a.dead && !b.dead && a.act !== 'roll' && h.p.y < 0.72) {
+        if (d < 1.05 && !a.dead && !b.dead && a.act !== 'roll' && h.airHeight < 0.72) {
           v.normalize().multiplyScalar((1.05 - d) * 0.5)
           a.p.sub(v)
           b.p.add(v)
         }
       }
-      const lim = st.open ? 48.0 : 13.6
+      const lim = st.open ? LIMIT : 13.6
       a.p.x = clamp(a.p.x, -lim, lim)
       a.p.z = clamp(a.p.z, -lim, lim)
     }
+    if (st.open) {
+      for (const f of group) {
+        const safe = resolve(f.prevX, f.prevZ, f.p.x, f.p.z, f.radius)
+        f.p.x = clamp(safe.x, -LIMIT, LIMIT)
+        f.p.z = clamp(safe.z, -LIMIT, LIMIT)
+      }
+    }
+    for (const f of group) settle(f, dt)
     // Distance after arena clamping and character separation controls cadence.
     if(h.driving)h.phase+=TAU*Math.min(dt,Math.hypot(h.p.x-x,h.p.z-z)/pace)/duration.run
     for (let i = shots.length - 1; i >= 0; i--) {
@@ -826,10 +936,19 @@ export function battle(scene, ui) {
       }
     }
     if (!enemies.length && !st.ended) {
-      if (!st.next) st.next = st.time + 1.19
-      if (st.time >= st.next) {
-        if (st.stage > 0 || st.round === 3) st.ended = 1
-        else spawn()
+      if (st.open) {
+        if (!st.cleared) {
+          st.cleared = true
+          st.next = 0
+          ui.banner('五敌皆退', '可继续游览，或按 P 打开菜单结算')
+          ui.hint('开放探索 · 已清剿五名守敌，按 P 结算')
+        }
+      } else {
+        if (!st.next) st.next = st.time + 1.19
+        if (st.time >= st.next) {
+          if (st.stage > 0 || st.round === 3) st.ended = 1
+          else spawn()
+        }
       }
     }
     if (st.lock) {
@@ -839,7 +958,12 @@ export function battle(scene, ui) {
     }
     if (st.ended > 0 || (h.dead && h.u === 1)) ui.finish(st.ended > 0)
   }
-  return { h, enemies, st, keys, reset, clear, clearAttacks, request, update }
+  function settleOpen() {
+    if (!st.open || !st.cleared || st.ended) return false
+    st.ended = 1
+    return true
+  }
+  return { h, enemies, st, keys, reset, clear, clearAttacks, request, update, settle: settleOpen }
 }
 
 
