@@ -209,7 +209,7 @@ html{background:#101922}#loading{background:radial-gradient(ellipse at 50% 80%,#
 <section id="overlay" hidden><div class="dialog"><h2 id="heading"></h2><div class="line" id="subtitle"></div>
 <div id="instructions"><div>移动 <kbd>W A S D</kbd></div><div>转动视角 <kbd>鼠标 / 方向键</kbd></div><div>三段连斩 <kbd>左键 / J</kbd></div><div>振刀反击 <kbd>右键 / K</kbd></div><div>定向闪避 <kbd>Shift</kbd></div><div>跳跃 <kbd>空格</kbd></div><div>牵星 · 钩索突进 <kbd>E</kbd></div><div>破浪 · 远程刀气 <kbd>F</kbd></div><div>卷霜 · 范围连斩 <kbd>R</kbd></div><div>锁定 / 解除 <kbd>Tab</kbd></div></div>
 <div id="cameraSettings"><label for="sensitivity">视角灵敏度</label><input id="sensitivity" type="range" min="30" max="250" step="5" value="100"><output id="sensitivityValue">100%</output><button id="cameraDefault">重置</button></div>
-<p id="tip"></p><button class="primary" id="continue"></button><button class="plain" id="toMap" hidden>返回舆图</button><button class="plain" id="quit">返回主界面</button></div></section>
+<p id="tip"></p><button class="primary" id="continue"></button><button class="plain" id="settle" hidden>结算本局</button><button class="plain" id="toMap" hidden>返回舆图</button><button class="plain" id="quit">返回主界面</button></div></section>
 <script>
 (function(){
  const box=document.getElementById('loading'),msg=document.getElementById('bootMessage'),detail=document.getElementById('bootDetail'),fix=document.getElementById('bootFix')

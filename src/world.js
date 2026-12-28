@@ -20,6 +20,19 @@ import {
   geo,
   pack,
 } from './mesh.js'
+import {
+  TREES,
+  ROCKS,
+  BAMBOO,
+  FORK_STONES,
+  MAST,
+  LAND,
+  PATHS,
+  WEIR,
+  FERRY,
+  GUARDS,
+  GATE_POSTS,
+} from './valley.js'
 export function world(scene) {
   const rand = rng(4837),
     rr = (a, b) => a + rand() * (b - a),
@@ -73,6 +86,16 @@ export function world(scene) {
     let x = Math.sin(a) * r,
       z = Math.cos(a) * r,
       sh = rr(-0.31, 0.31) * w
+    // Keep every background crag outside the 104m walled valley. Previously
+    // the 34–53m inner ring could land on the walkable ring and hide the twin
+    // guards / fill the follow camera.
+    const keep = 56 + w * 1.35,
+      span = Math.max(Math.abs(x), Math.abs(z))
+    if (span < keep) {
+      const k = (keep + 1.5) / Math.max(span, 0.001)
+      x *= k
+      z *= k
+    }
     const c = pick([0x28505e, 0x304658, 0x385967, 0x53636a])
     let m = form(
       back,
@@ -250,8 +273,14 @@ export function world(scene) {
     p.rotation.y = rot
     p.scale.setScalar(size)
     gates.push(p)
-    box(p, rock, 0, -0.41, 0, 12, 2.7, 7.4)
-    for (let i = 0; i < 7; i++) box(p, 0x9c9790, 0, i * 0.144 + 0.048, 5.89 - i * 0.368, 7.38, 0.144, 0.42)
+    // The two cardinal gates are open colonnades on the ground. Their old
+    // raised base and full-width stairs blocked the south/north avenues and
+    // dragged the follow camera into stone. Columns are extended to the ground,
+    // so the gateway itself is the landmark and the road stays walkable.
+    if (!gate) box(p, rock, 0, -0.41, 0, 12, 2.7, 7.4)
+    if (!gate)
+      for (let i = 0; i < 7; i++)
+        box(p, 0x9c9790, 0, i * 0.144 + 0.048, 5.89 - i * 0.368, 7.38, 0.144, 0.42)
     for (let j = 0; j < n; j++) {
       let tower = group(p, 'Storey', 0, 1 + j * 3.32, 0),
         w = 5.53 - j * 0.55,
@@ -262,6 +291,7 @@ export function world(scene) {
           let a = k * (w - 0.84),
             b = s * (d - 0.52)
           cyl(tower, lacquer, a, 1.63, b, 0.144, 0.214, 3.26)
+          if (gate && j === 0) cyl(tower, lacquer, a, -0.56, b, 0.144, 0.214, 1.12)
           for (let y of [0.28, 0.47, 2.65, 2.91]) cyl(tower, trim, a, y, b, 0.222, 0.222, 0.083)
           cyl(tower, dark, a, 0.127, b, 0.29, 0.37, 0.34, 8)
           box(tower, wood, a, 3.02, b, 0.85, 0.23, 1.34)
@@ -323,7 +353,7 @@ export function world(scene) {
       box(side, rock, x, 0.43, -14.77, 0.31, 0.96, 0.34)
       box(side, 0xb8aea2, x, 0.87, -14.77, 0.44, 0.11, 0.45)
       ball(side, rock, x, 1, -14.77, 0.173, 0.193, 0.173, 8)
-      if (j !== -2 && j !== 7) for (let y of [0.619, 0.21]) box(side, rock, x + 1, y, -14.77, 2, 0.17, 0.22)
+      if (!(j >= -2 && j <= 1) && j !== 7) for (let y of [0.619, 0.21]) box(side, rock, x + 1, y, -14.77, 2, 0.17, 0.22)
       if (Math.abs(j) === 2 || Math.abs(j) === 6) {
         cyl(side, wood, x, 1.93, -15.38, 0.089, 0.123, 3.87)
         box(side, lacquer, x, 3.72, -15.29, 1.43, 0.134, 0.22)
@@ -331,31 +361,12 @@ export function world(scene) {
       }
     }
   }
-  // Tiered stone lanterns and pine-covered crags at the outer corners
-  const deco = rng(3724)
+  // Tiered stone lanterns and pennants at the outer corners. The old low-poly
+  // garden crags and bushes were removed: they sat inside the new walkable
+  // ring, blocked the southwest paths and filled the follow camera.
   for (let i = 0; i < 4; i++) {
     let edge = group(stage, 'Garden')
     edge.rotation.y = (i * PI) / 2
-    for (let j = 0; j < 36; j++) {
-      let x = deco() * 30 - 15
-      if (Math.abs(x) < 4.3) continue
-      let z = -17.7 - deco() * 3.2,
-        h = 0.9 + deco() * 2.65
-      let b = mesh(edge, new T.DodecahedronGeometry(1, 0), j % 2 ? 0x4c5360 : 0x495463, x, -0.94, z)
-      b.scale.set(0.94 + deco(), h, 1.3)
-      b.rotation.y = deco() * 5
-      if (j % 3 !== 0) {
-        let leaf = mesh(
-          edge,
-          new T.DodecahedronGeometry(0.86, 0),
-          j % 2 ? 0x31554c : 0x485e45,
-          x,
-          h - 0.99,
-          z,
-        )
-        leaf.scale.set(1.22, 0.54, 0.91)
-      }
-    }
     for (let s of [-1, 1]) {
       let post = group(edge, 'Stone_light', s * 7, 0, -15.95)
       form(
@@ -468,11 +479,7 @@ export function world(scene) {
   box(openZone, roof, 0, 5.15, 36, 11.2, 0.42, 1.3)
   box(openZone, trim, 0, 4.82, 36, 9.8, 0.14, 0.6)
   // East Sword-Trial Monoliths & Crags
-  for (let [mx, mz, mh, mr] of [
-    [25, -9, 4.8, 1.6], [28, 10, 5.5, 1.9], [42, -11, 6.2, 2.2],
-    [41, 11, 5.2, 1.8], [36, -16, 4.4, 1.5], [35, 16, 4.9, 1.7],
-    [-34, -13, 4.6, 1.8], [-35, 14, 5.1, 1.9], [-14, 34, 4.2, 1.7], [15, 35, 4.6, 1.8],
-  ]) {
+  for (let [mx, mz, mh, mr] of ROCKS) {
     let rockCol = mh > 5 ? 0x4b525e : 0x595e66
     let m = mesh(openZone, new T.DodecahedronGeometry(1, 0), rockCol, mx, mh * 0.42, mz)
     m.scale.set(mr, mh * 0.55, mr * 0.85)
@@ -488,6 +495,291 @@ export function world(scene) {
     o.castShadow = false
     o.receiveShadow = true
   })
+  // ==========================================================================
+  // 西南 · 芦滩旧渡（Southwest ferry）
+  // 南门岔口 → 车辙入芦苇 → 旧渡汀步 → 西岸观桥处 → 旧石堰 → 东岸竹径 → 西门
+  // ==========================================================================
+  const valley = group(scene, 'Southwest_Ferry')
+  const vr = rng(77041)
+  function ribbon(parent, pts, width, color, y = 0.002, lateral = 0) {
+    const curve = new T.CatmullRomCurve3(
+      pts.map(([x, z]) => new T.Vector3(x, y, z)),
+      false,
+      'centripetal',
+    )
+    const n = Math.max(6, Math.ceil(curve.getLength() / 0.45))
+    const samples = curve.getSpacedPoints(n)
+    const edges = [],
+      idx = []
+    for (let i = 0; i <= n; i++) {
+      const p = samples[i],
+        a = samples[Math.max(0, i - 1)],
+        b = samples[Math.min(n, i + 1)]
+      const tx = b.x - a.x,
+        tz = b.z - a.z,
+        l = Math.hypot(tx, tz) || 1
+      const nx = -tz / l,
+        nz = tx / l
+      const cx = p.x + nx * lateral,
+        cz = p.z + nz * lateral
+      edges.push(
+        [cx + nx * width * 0.5, y, cz + nz * width * 0.5],
+        [cx - nx * width * 0.5, y, cz - nz * width * 0.5],
+      )
+      if (i < n) {
+        const k = i * 2
+        idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2)
+      }
+    }
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(edges.flat(), 3))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    const m = mesh(parent, g, mat(color, true), 0, 0, 0)
+    m.castShadow = false
+    m.receiveShadow = true
+    return m
+  }
+  function distToPolyline(x, z, pts) {
+    let best = Infinity
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0],
+        az = pts[i][1],
+        bx = pts[i + 1][0],
+        bz = pts[i + 1][1]
+      const dx = bx - ax,
+        dz = bz - az
+      const l2 = dx * dx + dz * dz || 1
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2))
+      best = Math.min(best, Math.hypot(x - (ax + dx * t), z - (az + dz * t)))
+    }
+    return best
+  }
+  const pathEntries = Object.values(PATHS)
+  function pathClearance(x, z) {
+    let best = Infinity
+    for (const p of pathEntries)
+      best = Math.min(best, distToPolyline(x, z, p.points) - p.width * 0.5)
+    return best
+  }
+
+  // Raised south-west ground. The stream strip between the two banks is left
+  // open so the existing water surface remains visible.
+  for (const r of LAND) {
+    const m = box(
+      valley,
+      r.color,
+      (r.x1 + r.x2) * 0.5,
+      -0.11,
+      (r.z1 + r.z2) * 0.5,
+      r.x2 - r.x1,
+      0.2,
+      r.z2 - r.z1,
+    )
+    m.castShadow = false
+    m.receiveShadow = true
+  }
+
+  // Old stone weir and shallow ferry causeway: flush stone tops at y = 0, deep
+  // water still blocked outside the crossing bands by valley.js.
+  function causeway(centerZ, half, palette, seed) {
+    const cr = rng(seed)
+    const rows = [centerZ - half * 0.5, centerZ + half * 0.5]
+    const cols = 8,
+      gap = 0.035,
+      span = 8.8
+    const w = (span - gap * (cols - 1)) / cols
+    const depth = half - 0.02
+    for (let r = 0; r < 2; r++)
+      for (let i = 0; i < cols; i++) {
+        const x = -28.4 + w * 0.5 + i * (w + gap)
+        const col = palette[Math.floor(cr() * palette.length)]
+        const m = box(valley, col, x, -0.05, rows[r], w, 0.1, depth)
+        m.rotation.y = (cr() - 0.5) * 0.035
+        m.castShadow = false
+        m.receiveShadow = true
+      }
+  }
+  causeway(WEIR.z, WEIR.half, [0x7b786e, 0x878176, 0x706e65, 0x8c8475], 8811)
+  causeway(FERRY.z, FERRY.half, [0x817b6c, 0x8b836f, 0x777162, 0x908773], 8812)
+
+  // Worn dirt paths; the cart ruts only run from the south stone road into the
+  // reed beds and stop at the east ferry landing.
+  ribbon(valley, PATHS.forkTrail.points, PATHS.forkTrail.width, 0x8b795c, 0.002)
+  ribbon(valley, PATHS.westBank.points, PATHS.westBank.width, 0x847354, 0.002)
+  ribbon(valley, PATHS.observationToWeir.points, PATHS.observationToWeir.width, 0x827253, 0.0022)
+  ribbon(valley, PATHS.eastBamboo.points, PATHS.eastBamboo.width, 0x7d7457, 0.002)
+  ribbon(valley, PATHS.fightTrail.points, PATHS.fightTrail.width, 0x7c6e54, 0.0024)
+  const rutPoints = [
+    [1.4, 28.55],
+    [0, 28.95],
+    ...PATHS.forkTrail.points,
+  ]
+  for (const side of [-0.46, 0.46])
+    ribbon(valley, rutPoints, 0.14, 0x3f3327, 0.004, side)
+
+  // The two stones framing the fork ("石缝").
+  for (const [i, s] of FORK_STONES.entries()) {
+    const m = mesh(
+      valley,
+      new T.DodecahedronGeometry(1, 0),
+      i ? 0x57585c : 0x616166,
+      s.x,
+      s.h * 0.33,
+      s.z,
+    )
+    m.scale.set(s.r * 1.16, s.h * 0.63, s.r * 0.94)
+    m.rotation.y = 0.45 + i
+  }
+
+  // Broken mast in the reeds beside the old ferry landing.
+  {
+    const m = group(valley, 'Broken_Mast', MAST.x, 0, MAST.z)
+    rod(m, 0x3d2b23, [0, 0.05, 0], [0.5, 4.05, 0.32], 0.18, 0.1, 6)
+    rod(m, 0x30221c, [0.5, 4.05, 0.32], [0.68, 4.7, 0.43], 0.085, 0.02, 5)
+    rod(m, 0x3a2920, [0.3, 3.28, 0.2], [1.46, 3.0, 0.56], 0.055, 0.028, 5)
+    rod(m, 0x2b201a, [0.03, 0.3, 0], [0.42, 0.14, 0.1], 0.1, 0.035, 5)
+    grid(m, 0x9c8a68, 5, 5, (u, v) => [
+      0.48 + u * 0.9 + 0.07 * Math.sin(v * 3 + u * 2.6),
+      3.18 - v * (1.14 - 0.3 * Math.abs(u - 0.5)),
+      0.28 + u * 0.36 + v * 0.16,
+    ])
+    grid(m, 0x6f6047, 1, 4, (u, v) => [
+      0.48 + 0.04 * u + 0.07 * Math.sin(v * 3),
+      3.18 - v * 1.14,
+      0.28 + 0.02 * v,
+    ])
+    rod(m, 0x4b3b2b, [0.5, 4.0, 0.32], [-0.5, 0.45, 0.1], 0.018, 0.014, 4)
+    for (let i = 0; i < 3; i++) {
+      const p = box(m, i ? 0x4a3525 : 0x3b2a1e, -0.55 - i * 0.6, 0.13, 0.25 + i * 0.16, 1.1, 0.09, 0.28)
+      p.rotation.y = 0.35 - i * 0.42
+      p.rotation.z = 0.05
+    }
+    pack(m, true)
+    m.children.forEach((o) => {
+      o.castShadow = false
+      o.receiveShadow = true
+    })
+  }
+
+  // Simple bamboo groves; each clump gets one small collision core in valley.js.
+  function bamboo(c) {
+    const g = group(valley, 'Bamboo', c.x, 0, c.z)
+    const br = rng(c.seed)
+    for (let i = 0; i < c.count; i++) {
+      const a = br() * TAU,
+        d = Math.sqrt(br()) * c.spread
+      const px = Math.cos(a) * d,
+        pz = Math.sin(a) * d
+      const h = c.height * (0.82 + br() * 0.32)
+      const stalk = cyl(
+        g,
+        i % 3 ? (i % 2 ? 0x4e7745 : 0x41683d) : 0x587f4a,
+        px,
+        h * 0.5,
+        pz,
+        0.035,
+        0.062,
+        h,
+        6,
+      )
+      stalk.rotation.z = (br() - 0.5) * 0.07
+      stalk.rotation.x = (br() - 0.5) * 0.05
+      for (let y = 0.48; y < h - 0.2; y += 0.56)
+        cyl(g, 0x2f4b31, px, y, pz, 0.066, 0.066, 0.032, 6)
+      const leaves = 4 + Math.floor(br() * 3)
+      for (let k = 0; k < leaves; k++) {
+        const leaf = mesh(
+          g,
+          new T.DodecahedronGeometry(1, 0),
+          br() > 0.52 ? 0x4f7b44 : 0x60884f,
+          px + (br() - 0.5) * 0.8,
+          h * (0.82 + br() * 0.17),
+          pz + (br() - 0.5) * 0.8,
+        )
+        leaf.scale.set(0.34 + br() * 0.3, 0.075 + br() * 0.09, 0.18 + br() * 0.18)
+        leaf.rotation.y = br() * TAU
+        leaf.rotation.z = (br() - 0.5) * 0.65
+      }
+    }
+    pack(g, true)
+    g.children.forEach((o) => {
+      o.castShadow = false
+      o.receiveShadow = true
+    })
+  }
+  for (const c of BAMBOO) bamboo(c)
+
+  // Reeds keep the path ribbons and landmark bases readable.
+  {
+    const reedGeo = geo(
+      [
+        [-0.028, 0, 0],
+        [0.028, 0, 0],
+        [0.018, 0.82, 0.015],
+        [-0.018, 0.82, 0.015],
+        [0, 0, -0.028],
+        [0, 0, 0.028],
+        [0.018, 0.82, 0.02],
+        [0.018, 0.82, -0.02],
+      ],
+      [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+    )
+    const regions = [
+      { x1: -20.45, x2: -4.6, z1: 21.5, z2: 43 },
+      { x1: -47.5, x2: -27.5, z1: 23, z2: 43 },
+      { x1: -20.35, x2: -13.5, z1: 15.6, z2: 21.2 },
+    ]
+    const palette = [0x5d6b3d, 0x6d703f, 0x787044, 0x4f5e38, 0x8b7c50, 0x6c5d3c]
+    const blocked = [
+      ...TREES.map(([x, z, k]) => [x, z, 0.52 * k + 0.1]),
+      ...ROCKS.map(([x, z, mh, mr]) => [x, z, 0.78 * mr]),
+      ...BAMBOO.map((c) => [c.x, c.z, 0.36]),
+      ...FORK_STONES.map((s) => [s.x, s.z, s.r]),
+      [MAST.x, MAST.z, MAST.r],
+      ...GATE_POSTS.map((p) => [p.x, p.z, p.r]),
+      ...GUARDS.map((g) => [g.x, g.z, 1.25]),
+      [-40, 21, 1.8],
+    ]
+    const total = 900
+    const reeds = new T.InstancedMesh(
+      reedGeo,
+      new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide }),
+      total,
+    )
+    const dummy = new T.Object3D()
+    const color = new T.Color()
+    let placed = 0,
+      attempts = 0
+    while (placed < total && attempts++ < 16000) {
+      const r = regions[Math.floor(vr() * regions.length)]
+      const x = r.x1 + vr() * (r.x2 - r.x1),
+        z = r.z1 + vr() * (r.z2 - r.z1)
+      if (pathClearance(x, z) < 1.0) continue
+      let ok = true
+      for (const [bx, bz, br] of blocked) {
+        if (Math.hypot(x - bx, z - bz) < br + 0.55) {
+          ok = false
+          break
+        }
+      }
+      if (!ok) continue
+      const h = 0.72 + vr() * 0.94
+      dummy.position.set(x, -0.005, z)
+      dummy.rotation.y = vr() * TAU
+      dummy.scale.set(0.7 + vr() * 0.55, h, 0.7 + vr() * 0.55)
+      dummy.updateMatrix()
+      reeds.setMatrixAt(placed, dummy.matrix)
+      color.setHex(palette[Math.floor(vr() * palette.length)]).multiplyScalar(0.82 + vr() * 0.32)
+      reeds.setColorAt(placed, color)
+      placed++
+    }
+    reeds.count = placed
+    reeds.instanceMatrix.needsUpdate = true
+    if (reeds.instanceColor) reeds.instanceColor.needsUpdate = true
+    reeds.frustumCulled = false
+    valley.add(reeds)
+  }
   // Gnarled limbs and layered, faceted maple crowns
   function maple(x, z, k) {
     let p = group(scene, 'Maple', x, -0.54, z)
@@ -555,27 +847,7 @@ export function world(scene) {
     g.computeVertexNormals()
     mesh(p, g, new T.MeshLambertMaterial({ side: T.DoubleSide, vertexColors: true }))
   }
-  for (let row of [
-    [-10, -16, 1.23],
-    [11, -16, 1.01],
-    [-17, -10, 1.34],
-    [16, -6, 1.31],
-    [17, 12, 1.24],
-    [-14, 16, 1.37],
-    [7, 17, 1.29],
-    [-16, 7, 0.95],
-    [-8, -25, 1.06],
-    [17, -23, 1.32],
-    [-11, 32, 1.25],
-    [12, 34, 1.18],
-    [-34, -10, 1.28],
-    [-36, 11, 1.22],
-    [29, -15, 1.16],
-    [31, 15, 1.24],
-    [-16, -38, 1.32],
-    [16, -38, 1.26],
-  ])
-    maple(...row)
+  for (let row of TREES) maple(...row)
   let scatter = group(scene, 'Scattered_Leaves')
   for (let i = 0; i < 950; i++) {
     let a = rr(0, TAU),

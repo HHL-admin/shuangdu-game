@@ -1,5 +1,6 @@
 import { battle } from './battle.js'
 import { T } from './mesh.js'
+import * as valley from './valley.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
@@ -369,3 +370,245 @@ press('attack')
 step(48)
 assert.equal(st.damage,0)
 console.log('12 routed chains covered seven zones, maximum first contact gap (mm)',(maxEdgeGap*1000).toFixed(2))
+
+// ---------------------------------------------------------------------------
+// 西南寒溪旧渡：路线、警戒线、桥面高度与开放探索回守
+// ---------------------------------------------------------------------------
+function sampleRoute(points, step = 0.25) {
+  const out = []
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x0, z0] = points[i],
+      [x1, z1] = points[i + 1]
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / step))
+    for (let k = 0; k < n; k++) out.push([x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n])
+  }
+  const last = points[points.length - 1]
+  out.push([last[0], last[1]])
+  return out
+}
+const avoidSamples = sampleRoute(valley.AVOID_ROUTE)
+let routeAlertMargin = Infinity
+for (const [x, z] of avoidSamples) {
+  assert(
+    !valley.isBlocked(x, z, 0.46),
+    `避战路线被阻挡 ${x.toFixed(2)}, ${z.toFixed(2)}`,
+  )
+  for (const g of valley.GUARDS)
+    routeAlertMargin = Math.min(routeAlertMargin, Math.hypot(x - g.x, z - g.z) - g.alert)
+}
+assert(routeAlertMargin > 2, '避战路线需在警戒圈外保留两米以上余量')
+assert(Math.hypot(-40 - valley.GUARDS[2].x, 21 - valley.GUARDS[2].z) > valley.GUARDS[2].alert + 2)
+assert(valley.heightAt(-24, 0) === 0.2, '竹桥桥面高度')
+assert(valley.heightAt(0, 0) === 0, '平地高度')
+assert(valley.isBlocked(-24, 10, 0.34), '深水应阻挡')
+assert(!valley.isBlocked(-24, 21, 0.34), '旧石堰应可通行')
+assert(!valley.isBlocked(-24, 32.2, 0.34), '旧渡汀步应可通行')
+const longMove = valley.resolve(-24, 2.0, -24, 9.0, 0.34)
+assert(longMove.z > 2.9 && longMove.z < 3.2, '单次六米位移仍须按小步停在桥栏前')
+for (let z = 15.2; z <= 29; z += 0.2) assert(!valley.isBlocked(0, z, 0.5), '南门楼中轴通道不应被台阶/柱基挡住')
+const westGuards = valley.GUARDS.filter((g) => g.id.startsWith('west'))
+assert(
+  valley.PATHS.fightTrail.points.some(([x, z]) =>
+    westGuards.some((g) => Math.hypot(x - g.x, z - g.z) < g.alert),
+  ),
+  '接战小径应进入桥头双卫警戒圈',
+)
+console.log('southwest route samples', avoidSamples.length, 'min alert margin', routeAlertMargin.toFixed(2))
+
+// 开放探索守位、追击、脱战回守与旧伤不再追击
+game.reset(false, 99)
+end = null
+step(2)
+assert(st.open && !st.cleared)
+assert.equal(enemies.length, 5)
+for (let i = 0; i < valley.GUARDS.length; i++) {
+  const g = valley.GUARDS[i],
+    e = enemies[i]
+  assert.equal(e.name, g.name)
+  assert(Math.hypot(e.p.x - g.x, e.p.z - g.z) < 0.06)
+  assert.equal(e.state, 'post')
+  assert.equal(e.alert, g.alert)
+  assert.equal(e.leash, g.leash)
+}
+h.p.set(0, 0, 29)
+step(4)
+assert(enemies.every((e) => e.state === 'post'), '南门岔口不应引敌')
+h.p.set(-40, 0, 21)
+step(4)
+assert(enemies.every((e) => e.state === 'post'), '西岸观桥处不应引敌')
+const hpBefore = h.hp
+const bridgePair = enemies.filter((e) => e.name.startsWith('寒溪'))
+h.p.set(-30, 0, 0)
+step(4)
+assert(bridgePair.every((e) => e.state === 'chase'), '桥头应引到双卫')
+h.p.set(-40, 0, 21)
+let sawCloseReturn = false,
+  returnToChase = 0
+let previousStates = bridgePair.map((e) => e.state)
+for (let i = 0; i < 1400; i++) {
+  step(1)
+  bridgePair.forEach((e, j) => {
+    const playerToGuard = Math.hypot(e.p.x - h.p.x, e.p.z - h.p.z)
+    if (e.state === 'return' && playerToGuard < e.alert) sawCloseReturn = true
+    if (previousStates[j] === 'return' && e.state === 'chase') returnToChase++
+    previousStates[j] = e.state
+  })
+}
+assert(sawCloseReturn, '回撤期间玩家可能仍与守卫相距不到15.5米，本测试必须覆盖')
+assert.equal(returnToChase, 0, '回守途中不得因距离接近而在追击/回撤间反复切换')
+assert(bridgePair.every((e) => e.state === 'post'), '双卫应脱战并回到守位')
+for (const e of bridgePair)
+  assert(Math.hypot(e.p.x - e.home.x, e.p.z - e.home.z) < 0.07, '回守必须到点')
+assert.equal(h.hp, hpBefore, '撤到脱战点不应挨打')
+for (const e of bridgePair) e.hp = e.max - 1
+step(700)
+assert(bridgePair.every((e) => e.state === 'post'), '旧伤不应在脱战区重新引敌')
+assert(bridgePair.every((e) => e.hp === e.max - 1))
+assert.equal(h.hp, hpBefore)
+h.p.set(-30, 0, 0)
+step(8)
+assert(bridgePair.every((e) => e.state === 'chase'), '回到桥头应可再接战')
+console.log('open guard aggro/leash/return/re-engage verified; returning guard overlap covered')
+
+// 清场后留场游览，主动结算；不得自动重刷守敌
+game.reset(false, 99)
+end = null
+step(2)
+for (const e of enemies) {
+  e.dead = true
+  e.act = 'fall'
+  e.elapsed = 1
+  e.u = 1
+  e.dur = 1
+}
+st.kills = 5
+step(4)
+assert.equal(enemies.length, 0, '五敌清场后不应重刷')
+assert(st.cleared)
+assert.equal(st.ended, 0, '清场后先留场游览')
+step(180)
+assert.equal(enemies.length, 0)
+assert.equal(game.settle(), true)
+assert.equal(st.ended, 1)
+assert.equal(game.settle(), false)
+console.log('open clear: no respawn, settle-on-demand verified')
+
+// 竹桥落脚面、翻滚、跳跃与桥栏碰撞
+game.reset(false, 99)
+end = null
+step(2)
+h.p.set(-24, 0.2, 0)
+h.vy = 0
+step(2)
+assert(Math.abs(h.p.y - 0.2) < 1e-6, '桥面落脚高度')
+assert.equal(h.ground, 0.2)
+assert.equal(h.airHeight, 0)
+assert(Math.abs(h.shadow.position.y - 0.226) < 1e-4, '桥面影子贴地')
+press('roll')
+for (let i = 0; i < 40; i++) {
+  step(1)
+  assert(h.airHeight < 0.001, '桥上翻滚不应腾空')
+}
+assert(Math.abs(h.p.y - 0.2) < 1e-6)
+press('jump')
+step(12)
+assert(h.airHeight > 0.7, '桥上起跳')
+step(60)
+assert(Math.abs(h.p.y - 0.2) < 1e-6 && h.airHeight === 0, '落回桥面')
+h.p.set(-24, 0.2, 3.0)
+h.vy = 0
+st.yaw = Math.PI
+step(2)
+game.keys.add('KeyW')
+step(40)
+game.keys.clear()
+step(2)
+assert(h.p.z > 2.8 && h.p.z < 3.2, '桥栏阻挡')
+console.log('west bridge foot plane, roll, jump and rail collision verified')
+
+// 贴着桥栏朝栏外：翻滚、牵星、击退在 60Hz 与低帧率 15Hz 下都不能穿栏。
+// 注：主循环会把显示帧拆成不超过 1/60 秒的物理小步；这里直接用 1/15 秒
+// 调用 update，刻意加大单步位移，验证 valley.resolve 的小步碰撞仍保留。
+function openCase() {
+  game.reset(false, 99)
+  end = null
+  step(2)
+}
+function quiet() {
+  for (const e of enemies) e.stun = 99
+}
+function putHero(z, face = 0) {
+  h.p.set(-24, 0.2, z)
+  h.vy = 0
+  h.airHeight = 0
+  h.grounded = true
+  h.o.rotation.y = face
+  h.act = ''
+  h.elapsed = 0
+  h.u = 0
+  h.reaction = null
+  h.push.set(0, 0, 0)
+  h.hp = 150
+  h.energy = 100
+  h.inv = 0
+  st.lock = null
+  st.freeze = 0
+}
+function runFrames(dt, seconds, check) {
+  const n = Math.ceil(seconds / dt)
+  for (let i = 0; i < n; i++) {
+    game.update(dt)
+    assert(!valley.isBlocked(h.p.x, h.p.z, h.radius), '主角不得进入桥栏碰撞体')
+    check?.(i)
+  }
+}
+for (const hz of [60, 15]) {
+  const dt = 1 / hz
+  openCase()
+  quiet()
+  putHero(3.0, 0)
+  step(2)
+  game.request('roll')
+  let rollMax = h.p.z
+  runFrames(dt, 0.8, () => (rollMax = Math.max(rollMax, h.p.z)))
+  assert(rollMax > 3.0 && rollMax < 3.16, `翻滚在${hz}Hz下应被桥栏挡住`)
+
+  openCase()
+  quiet()
+  putHero(3.0, 0)
+  const target = enemies.find((e) => e.name === '石林刀卫')
+  target.p.set(-19, 0, 4.5) // 东岸；直线路径会先撞上北侧朱栏
+  st.lock = target
+  step(2)
+  game.request('hook')
+  let hookMaxInterior = h.p.z
+  runFrames(dt, 0.9, () => {
+    // Only measure while the hero is still inside the rail's own x span; it is
+    // allowed to slide around the open end onto the east-bank land.
+    if (h.p.x > -28.8 && h.p.x < -19.2) hookMaxInterior = Math.max(hookMaxInterior, h.p.z)
+  })
+  assert(hookMaxInterior > 3.0 && hookMaxInterior < 3.16, `牵星在${hz}Hz下应被桥栏挡住`)
+  assert(h.p.z < 3.5 || h.p.x > -18.9, '牵星不得穿入栏内')
+
+  openCase()
+  quiet()
+  putHero(2.5, 0)
+  const attacker = enemies.find((e) => e.name === '寒溪右卫')
+  attacker.stun = 0
+  attacker.p.set(-24, 0.2, 1.2)
+  attacker.state = 'chase'
+  attacker.aggro = true
+  attacker.wait = 0
+  attacker.attackCount = 2 // 重斩，击退位移足够跨过栏线
+  let knockMax = h.p.z,
+    hit = false
+  const hp0 = h.hp
+  runFrames(dt, 3.2, () => {
+    knockMax = Math.max(knockMax, h.p.z)
+    if (h.hp < hp0) hit = true
+  })
+  assert(hit, `${hz}Hz下重斩应命中`)
+  assert(knockMax > 2.5 && knockMax < 3.16, `击退在${hz}Hz下应被桥栏挡住`)
+  console.log(`bridge rail boundary ${hz}Hz: rollMax=${rollMax.toFixed(3)} hookMax=${hookMaxInterior.toFixed(3)} knockMax=${knockMax.toFixed(3)}`)
+}
+console.log('bridge rail boundary: roll, hook and knockback stay inside at 60/15Hz')

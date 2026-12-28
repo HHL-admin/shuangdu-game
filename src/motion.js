@@ -335,7 +335,7 @@ export function pose(a, time, action = 'idle', u = 0, speed = 0, phase = time * 
   const fold=roll?rollAt(3):0
   const catchTime=live?(live.landing??1):action==='jump'?(u-flight)/(1-flight):1
   const strength=live?(live.impact??1):1
-  const impact = a.skeleton && !roll && !live?.p.y && action !== 'fall' ? strength : 0
+  const impact = a.skeleton && !roll && !(live?.airHeight > 0) && action !== 'fall' ? strength : 0
   const compress=landing(catchTime,0)*impact
   const flex=landing(catchTime,1)*impact
   const grip=swingPose?.release?(1-smooth(u/.21)):action==='cleave'?smooth(u/.14)*(1-smooth((u-.80)/.20)):
@@ -919,7 +919,7 @@ export function pose(a, time, action = 'idle', u = 0, speed = 0, phase = time * 
   if(a.skeleton||reaction){
     if(action==='storm'||action==='hook')hip.position.y+=.038*sn(PI*u)**.5
     const advance=strike?transfer(u+.415-beatOf(action),2):null
-    plant(a,st,action,u,phase,run,live,live?.p.y>0,advance,reaction)
+    plant(a,st,action,u,phase,run,live,(live?.airHeight ?? 0) > 0,advance,reaction)
   }
   // Secondary Cloth Inertia (Natural Coat Draping + Spring-Damped Scarf)
   // ==========================================================================
