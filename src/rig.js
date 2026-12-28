@@ -75,7 +75,9 @@ export function bindHero(a){
        }else if(parent===l.fore||parent===l.shin){
          const arm=parent===l.fore,len=arm?.295:.435
          const rigidKnee=!arm&&p.z>.042&&y<.045
-         if(!rigidKnee&&y<.072)blend(arm?l.arm:l.thigh,.46*smooth((.072-y)/.092))
+         const elbowGuard=arm&&p.z<-.026&&Math.abs(y)<.038
+         if(elbowGuard)blend(l.arm,.48)
+         else if(!rigidKnee&&y<(arm?.082:.072))blend(arm?l.arm:l.thigh,.48*smooth(((arm?.082:.072)-y)/(arm?.102:.092)))
          if(y>len-.052)blend(arm?l.hand:l.foot,.38*smooth((y-len+.052)/.068))
        }else if(parent===l.foot)blend(l.toe,smooth((p.z-.068)/.082))
        else if(parent===l.hand){

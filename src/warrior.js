@@ -319,12 +319,12 @@ function buildShenYan() {
       thigh,
       trouser,
       [
-        [-0.455, 0.056, 0.06, 0.056, 0, 0.002],
-        [-0.365, 0.068, 0.074, 0.068, 0, 0.004],
-        [-0.245, 0.083, 0.091, 0.084, s * 0.004, 0.006],
-        [-0.105, 0.093, 0.096, 0.098, s * 0.003, 0.002],
-        [0.015, 0.088, 0.088, 0.094, 0, -0.002],
-        [0.062, 0.066, 0.07, 0.074, 0, -0.002],
+        [-0.455, 0.055, 0.059, 0.055, 0, 0.002],
+        [-0.365, 0.066, 0.072, 0.066, 0, 0.003],
+        [-0.245, 0.078, 0.085, 0.078, s * 0.002, 0.004],
+        [-0.105, 0.084, 0.088, 0.086, 0, 0.001],
+        [0.015, 0.08, 0.082, 0.084, 0, -0.002],
+        [0.062, 0.062, 0.066, 0.068, 0, -0.002],
       ],
       16,
     )
@@ -414,13 +414,14 @@ function buildShenYan() {
     ball(foot, iron, 0, -0.04, 0.122, 0.045, 0.022, 0.04, 10)
     band(foot, leatherWorn, 0.016, 0.047, 0.064, 0.015, 0, 0.01, 14)
 
-    // --- Upper Arm: Full deltoid cap seated into shoulder + bicep/tricep + elbow volume ---
+    // --- Upper Arm: Full deltoid cap seated into shoulder + bicep/tricep + gathered sleeve cuff ---
     sculpt(
       arm,
       robeLight,
       [
-        [-0.335, 0.048, 0.05, 0.05],
-        [-0.255, 0.057, 0.06, 0.062],
+        [-0.328, 0.049, 0.051, 0.052],
+        [-0.285, 0.054, 0.056, 0.058, 0, 0, { pleats: 0.0025, pleatFreq: 6 }],
+        [-0.24, 0.061, 0.063, 0.065, 0, 0, { pleats: 0.002, pleatFreq: 6 }],
         [-0.145, 0.066, 0.069, 0.071],
         [-0.04, 0.075, 0.077, 0.078, -s * 0.006, 0],
         [0.028, 0.072, 0.074, 0.074, -s * 0.014, 0],
@@ -428,9 +429,9 @@ function buildShenYan() {
       ],
       16,
     )
-    // Sleeve tie band above elbow
-    band(arm, ink, -0.245, 0.061, 0.063, 0.028, 0, 0, 14)
-    band(arm, leather, -0.245, 0.063, 0.065, 0.01, 0, 0, 14)
+    // Gathered cloth fold & leather tie above elbow
+    band(arm, robeDark, -0.258, 0.062, 0.064, 0.028, 0, 0, 14)
+    band(arm, leather, -0.258, 0.064, 0.066, 0.011, 0, 0, 14)
 
     // --- Sleek Layered Lamellar Pauldrons (hugging the deltoid, rotating cleanly with arm) ---
     for (let i = 2; i >= 0; i--) {
@@ -454,8 +455,32 @@ function buildShenYan() {
     // Subtle forged shoulder stud (replaces neon cyan jewel)
     ball(arm, bronze, s * 0.022, -0.02, 0.088, 0.012, 0.012, 0.007, 8)
 
-    // --- Forearm: Full elbow cap -> Muscular forearm -> Slim wrist + Fitted Iron Bracer ---
-    ball(fore, ink, 0, 0.004, 0, 0.05, 0.052, 0.052, 12)
+    // --- Forearm: Seamless Sleeve-to-Elbow Cloth Gusset + Articulated Elbow Guard (护肘) + Bracer ---
+    // Continuous dark-teal cloth gusset bridging upper sleeve into forearm bracer (zero color/volume step!)
+    sculpt(
+      fore,
+      robeDark,
+      [
+        [-0.068, 0.055, 0.057, 0.058],
+        [-0.022, 0.054, 0.056, 0.058],
+        [0.012, 0.053, 0.054, 0.056],
+        [0.042, 0.049, 0.05, 0.051],
+      ],
+      14,
+    )
+    // Sculpted curved iron & leather elbow couter (护肘) protecting posterior/lateral olecranon
+    sculpt(
+      fore,
+      iron,
+      [
+        [-0.036, 0.04, 0.018, 0.038, s * 0.012, -0.032],
+        [-0.004, 0.046, 0.022, 0.044, s * 0.014, -0.036],
+        [0.026, 0.038, 0.018, 0.034, s * 0.011, -0.03],
+      ],
+      12,
+    )
+    ball(fore, steel, s * 0.014, -0.004, -0.056, 0.026, 0.028, 0.016, 10)
+    band(fore, leatherWorn, -0.036, 0.057, 0.059, 0.012, 0, -0.003, 14)
     sculpt(
       fore,
       ink,
@@ -463,7 +488,7 @@ function buildShenYan() {
         [-0.298, 0.034, 0.036, 0.037],
         [-0.21, 0.042, 0.044, 0.046],
         [-0.08, 0.054, 0.056, 0.058],
-        [0.022, 0.051, 0.052, 0.053],
+        [-0.042, 0.054, 0.055, 0.056],
       ],
       14,
     )
@@ -475,7 +500,7 @@ function buildShenYan() {
         [-0.262, 0.039, 0.041, 0.042],
         [-0.185, 0.046, 0.049, 0.05],
         [-0.072, 0.058, 0.06, 0.061],
-        [-0.042, 0.057, 0.059, 0.06],
+        [-0.046, 0.057, 0.059, 0.06],
       ],
       12,
     )
@@ -493,39 +518,41 @@ function buildShenYan() {
       )
     rod(fore, steel, [s * 0.042, -0.248, 0], [s * 0.06, -0.055, 0], 0.0045, 0.0045, 6)
 
-    // --- Anatomical Gloved Hand: Sculpted Palm + Thenar Pad (虎口) + Opposing Thumb + 4 Fingers ---
-    // Palm (wider across knuckles, tapered at wrist, curved metacarpal back)
+    // --- Anatomical Gloved Hand: Sculpted Palm + Thenar Web (虎口) + Knuckles + Wrapped Grip ---
     sculpt(
       hand,
       leather,
       [
-        [-0.074, 0.021, 0.038, 0.036, -s * 0.002, 0.002],
-        [-0.046, 0.023, 0.04, 0.038, 0, 0.002],
-        [-0.015, 0.022, 0.033, 0.032, 0, 0],
-        [0.012, 0.024, 0.028, 0.028, 0, 0],
+        [-0.076, 0.02, 0.039, 0.037, -s * 0.003, 0.002],
+        [-0.052, 0.023, 0.041, 0.039, -s * 0.001, 0.002],
+        [-0.022, 0.023, 0.036, 0.034, 0, 0.001],
+        [0.01, 0.024, 0.029, 0.029, 0, 0],
       ],
-      12,
+      14,
     )
-    // Dorsal iron knuckle guard
-    ball(hand, iron, s * 0.02, -0.046, 0.002, 0.011, 0.03, 0.034, 8)
-    // Thenar eminence (虎口 thumb muscle pad hugging the hilt!)
-    ball(hand, leatherWorn, -s * 0.015, -0.038, 0.024, 0.015, 0.022, 0.018, 8)
-    // 4 Articulated fingers wrapping tightly around the 18mm sword handle
+    // Dorsal iron knuckle plate + stitched wrist cuff
+    ball(hand, iron, s * 0.019, -0.048, 0.002, 0.011, 0.028, 0.036, 10)
+    band(hand, leatherWorn, 0.006, 0.027, 0.032, 0.016, 0, 0, 12)
+    // Thenar eminence & thumb-index web (虎口 snug against sword hilt!)
+    ball(hand, leatherWorn, -s * 0.014, -0.04, 0.023, 0.016, 0.023, 0.019, 10)
+    // 4 Articulated fingers wrapping tightly around the 17.5mm sword handle with knuckle joints
     for (let i = 0; i < 4; i++) {
       const fz = 0.028 - i * 0.019
-      const r0 = i === 3 ? 0.0085 : 0.01
-      // Proximal phalanx -> middle phalanx -> distal phalanx
-      rod(hand, ink, [s * 0.003, -0.066, fz], [-s * 0.02, -0.091, fz], r0, r0 * 0.88, 6)
-      rod(hand, leather, [-s * 0.02, -0.091, fz], [-s * 0.022, -0.104, fz], r0 * 0.86, r0 * 0.74, 6)
-      rod(hand, ink, [-s * 0.022, -0.104, fz], [-s * 0.006, -0.102, fz], r0 * 0.72, r0 * 0.58, 6)
+      const r0 = i === 3 ? 0.0088 : 0.0102
+      ball(hand, leatherWorn, s * 0.004, -0.068, fz, r0 * 1.05, r0 * 0.95, r0 * 0.95, 6)
+      rod(hand, ink, [s * 0.003, -0.068, fz], [-s * 0.021, -0.088, fz], r0, r0 * 0.9, 6)
+      ball(hand, leather, -s * 0.021, -0.088, fz, r0 * 0.92, r0 * 0.88, r0 * 0.88, 6)
+      rod(hand, leather, [-s * 0.021, -0.088, fz], [-s * 0.023, -0.102, fz], r0 * 0.88, r0 * 0.76, 6)
+      rod(hand, ink, [-s * 0.023, -0.102, fz], [-s * 0.006, -0.101, fz], r0 * 0.74, r0 * 0.6, 6)
     }
-    // Opposing Thumb (2 segments wrapping across the hilt front/inner side)
-    rod(hand, leatherWorn, [-s * 0.016, -0.034, 0.03], [-s * 0.029, -0.056, 0.04], 0.0115, 0.0095, 6)
-    rod(hand, ink, [-s * 0.029, -0.056, 0.04], [-s * 0.023, -0.075, 0.033], 0.0092, 0.0072, 6)
+    // Opposing Thumb (2 segments + knuckle wrapping firmly over hilt front/index finger)
+    rod(hand, leatherWorn, [-s * 0.015, -0.034, 0.029], [-s * 0.028, -0.056, 0.038], 0.0118, 0.0098, 6)
+    ball(hand, leatherWorn, -s * 0.028, -0.056, 0.038, 0.01, 0.01, 0.01, 6)
+    rod(hand, ink, [-s * 0.028, -0.056, 0.038], [-s * 0.021, -0.074, 0.03], 0.0094, 0.0074, 6)
   }
 
   // ==========================================================================
-  // 5. TAILORED 8-PANEL SPLIT WUXIA COAT (Natural gravity drape revealing leg stride)
+  // 5. TAILORED 8-PANEL SPLIT WUXIA COAT (Natural waist-below overlap + zero hip/thigh clipping!)
   // ==========================================================================
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) * PI) / 4,
@@ -533,25 +560,30 @@ function buildShenYan() {
       f = group(hip, 'Coat_' + i, 0, 0.055, 0)
     flaps.push({ f, a })
     const len = 0.62 - b * 0.165 + (i % 2) * 0.035
+    const layer = (i % 2) * 0.0065
     function point(u, v, delta = 0) {
-      // Slightly narrower angular span near hem so splits reveal thighs/knees naturally in motion
-      const t = a + (u - 0.5) * (0.76 + 0.03 * v)
-      const k = 1 + 0.34 * v + 0.1 * v * v + delta
-      const fold = 0.008 * v * Math.sin(u * PI * 3 + i)
+      // Panels overlap naturally below the waist (0.95 rad > PI/4 = 0.785 rad), then open into slits toward hem
+      const span = 0.95 - 0.17 * v
+      const t = a + (u - 0.5) * span
+      // Convex hip-drape clearance curve keeps coat outside glutes & outer thighs in idle AND walking/running
+      const hipEase = Math.sin(Math.min(1, v * 2.1) * PI * 0.5)
+      const rx = 0.162 + 0.044 * hipEase + 0.058 * v + layer + delta * 0.14
+      const rz = 0.122 + 0.034 * hipEase + 0.048 * v + layer + delta * 0.11
+      const fold = 0.007 * v * Math.sin(u * PI * 3 + i)
       return [
-        Math.sin(t) * (0.158 * k + 0.018 * v + fold),
-        -v * (len - 0.058 * Math.abs(u - 0.5)),
-        Math.cos(t) * (0.126 * k + fold) - 0.044 * v * v,
+        Math.sin(t) * (rx + fold),
+        -v * (len - 0.052 * Math.abs(u - 0.5)),
+        Math.cos(t) * (rz + fold) - 0.038 * v * v,
       ]
     }
-    grid(f, i % 2 ? robe : robeLight, 8, 7, (u, v) => point(u, v))
+    grid(f, i % 2 ? robe : robeLight, 8, 8, (u, v) => point(u, v))
     for (let [w, h, c] of [
       [0.095, 0.06, ink],
       [0.074, 0.009, brass],
       [0.034, 0.007, bronze],
     ])
       grid(f, c, 8, 1, (u, v) => point(u, 1 - w + v * h, 0.006 + w * 0.007))
-    for (let k of [0, 0.975]) grid(f, robeDark, 1, 7, (u, v) => point(k + 0.022 * u, v, 0.006))
+    for (let k of [0, 0.975]) grid(f, robeDark, 1, 8, (u, v) => point(k + 0.022 * u, v, 0.006))
     pack(f)
   }
 
@@ -642,7 +674,7 @@ function buildShenYan() {
   }
 
   // ==========================================================================
-  // 8. SCULPTED ADULT HEAD, FACE (NO GLOW EYES!), HALF-MASK, HAIR & RAIN HAT
+  // 8. CONTINUOUS SCULPTED ADULT FACE, RECESSED EYELIDS, TAPERED BROWS & CONTOURED HALF-MASK
   // ==========================================================================
   // Cranium & Occiput
   sculpt(
@@ -657,78 +689,127 @@ function buildShenYan() {
     ],
     18,
   )
-  // Sculpted Adult Face (jawline, cheekbones, forehead)
-  sculpt(
-    head,
-    skin,
-    [
-      [-0.014, 0.034, 0.068, 0.036, 0, 0.024], // chin
-      [0.026, 0.064, 0.082, 0.046, 0, 0.02], // jaw
-      [0.074, 0.078, 0.089, 0.054, 0, 0.018], // cheekbones
-      [0.114, 0.076, 0.088, 0.056, 0, 0.018], // brow / eye socket level
-      [0.162, 0.072, 0.082, 0.054, 0, 0.014], // forehead
-    ],
-    18,
-  )
-  // Nose bridge & nasal tip (sculpted adult profile)
-  rod(head, skin, [0, 0.112, 0.096], [0, 0.074, 0.112], 0.01, 0.011, 8)
-  ball(head, skin, 0, 0.073, 0.112, 0.011, 0.009, 0.011, 8)
-  // Prominent Brow Ridge (眉骨) + Recessed Eye Sockets + Calm Narrowed Adult Eyes (NO GLOW!)
-  for (let s of [-1, 1]) {
-    // Brow ridge & tucked cheekbone planes (never poking through half-mask rim)
-    rod(head, skinShade, [s * 0.009, 0.115, 0.101], [s * 0.054, 0.119, 0.09], 0.0095, 0.0075, 6)
-    ball(head, skinShade, s * 0.044, 0.084, 0.083, 0.019, 0.012, 0.011, 8)
-    // Calm low-set adult swordsman eyebrow
-    rod(head, hair, [s * 0.011, 0.116, 0.105], [s * 0.053, 0.121, 0.094], 0.0045, 0.0032, 5)
-    // Recessed socket shadow + Shaded Sclera + Focused Dark Iris with natural Phong catchlight (眼神光)
-    ball(head, skinShade, s * 0.032, 0.101, 0.096, 0.021, 0.01, 0.009, 8)
-    ball(head, 0xc8bfb4, s * 0.032, 0.101, 0.0995, 0.0145, 0.0045, 0.005, 10).rotation.z = s * 0.15
-    ball(head, eyeIris, s * 0.032, 0.101, 0.103, 0.0056, 0.0046, 0.0038, 10)
-    // Hooded upper eyelid + subtle lower eyelid (眼睑)
-    rod(head, skinShade, [s * 0.015, 0.106, 0.104], [s * 0.049, 0.108, 0.097], 0.0052, 0.0042, 6)
-    rod(head, skin, [s * 0.018, 0.095, 0.1025], [s * 0.046, 0.096, 0.0965], 0.003, 0.0026, 6)
-    // Ears
-    ball(head, skinShade, s * 0.086, 0.094, 0.002, 0.01, 0.024, 0.014, 8)
+
+  // Single continuous parametric adult face surface:
+  // Forehead, brow ridge, recessed eye sockets, nasal bridge/tip, cheekbones & jawline are ONE seamless mesh!
+  function facePt(a, y, offset = 0) {
+    const v = Math.max(0, Math.min(1, (y + 0.016) / 0.186))
+    // Smooth anatomical width & front-depth profile from chin -> jaw -> cheekbones -> brow -> forehead
+    const rx =
+      0.038 +
+      0.043 * Math.sin(Math.min(1, v * 1.45) * PI * 0.5) -
+      0.011 * Math.pow(Math.max(0, v - 0.58) / 0.42, 1.4)
+    const rz =
+      0.086 +
+      0.018 * Math.sin(Math.min(1, v * 1.35) * PI * 0.5) -
+      0.007 * Math.pow(Math.max(0, v - 0.72) / 0.28, 1.5)
+    const absA = Math.abs(a)
+    let relief = 0
+    // 1. Continuous Brow Ridge (眉弓) arching across forehead above sockets
+    const browY = 0.118 + 0.004 * Math.exp(-Math.pow((absA - 0.36) / 0.25, 2))
+    relief += 0.0078 * Math.exp(-Math.pow((y - browY) / 0.013, 2)) * Math.exp(-Math.pow(absA / 0.68, 2))
+    // 2. Recessed Orbital Eye Sockets (眼窝凹陷) carved smoothly into the face mesh
+    relief -=
+      0.0115 *
+      Math.exp(-Math.pow((y - 0.1) / 0.0125, 2)) *
+      Math.exp(-Math.pow((absA - 0.335) / 0.175, 2))
+    // 3. Continuous Nasal Bridge & Tip (连续鼻梁，无独立球体接缝)
+    const noseT = Math.max(0, Math.min(1, (0.116 - y) / 0.044))
+    const noseEnv =
+      Math.exp(-Math.pow(Math.max(0, 0.072 - y) / 0.009, 2)) *
+      Math.exp(-Math.pow(Math.max(0, y - 0.116) / 0.012, 2))
+    const noseW = 0.095 + 0.055 * noseT
+    relief += (0.003 + 0.0125 * Math.pow(noseT, 0.75)) * noseEnv * Math.exp(-Math.pow(a / noseW, 2))
+    // 4. Broad Continuous Zygomatic Cheekbones (连续颧面)
+    relief +=
+      0.0052 *
+      Math.exp(-Math.pow((y - 0.082) / 0.018, 2)) *
+      Math.exp(-Math.pow((absA - 0.56) / 0.28, 2))
+    // 5. Subtle Chin / Jaw projection
+    relief += 0.0045 * Math.exp(-Math.pow((y - 0.004) / 0.018, 2)) * Math.exp(-Math.pow(a / 0.35, 2))
+
+    const rScale = 1 + (relief + offset) / Math.max(0.05, rz)
+    const x = rx * Math.sin(a) * (1 + offset * 0.65)
+    const z = 0.004 + (rz * Math.cos(a) + (relief + offset) * Math.max(0.15, Math.cos(a * 0.75)))
+    return [x, y, z]
   }
 
-  // Form-Fitted Iron Half-Mask (半面甲 hugging nose bridge, cheekbones & jaw cleanly)
-  sculpt(
-    head,
-    iron,
-    [
-      [-0.018, 0.038, 0.076, 0.016, 0, 0.028],
-      [0.026, 0.07, 0.09, 0.02, 0, 0.024],
-      [0.068, 0.08, 0.094, 0.02, 0, 0.024],
-      [0.083, 0.068, 0.091, 0.016, 0, 0.024],
-    ],
-    14,
-  )
+  // Continuous adult face skin shell (28x20 smooth vertex-normal grid)
+  grid(head, skin, 28, 20, (u, v) => {
+    const a = (u - 0.5) * PI * 1.12
+    const y = -0.016 + v * 0.186
+    return facePt(a, y, 0)
+  })
+
+  // Recessed Eyes, Socket-Tucked Almond Eyelids (顺眼窝收进的上下眼睑), and Tapered Eyebrows (眉尾自然收细)
   for (let s of [-1, 1]) {
-    tube(
-      head,
-      steel,
-      [
-        [0, 0.081, 0.116],
-        [s * 0.042, 0.072, 0.101],
-        [s * 0.076, 0.082, 0.066],
-      ],
-      0.0035,
-      8,
-      5,
-    )
-    tube(
-      head,
-      bronze,
-      [
-        [0, 0.044, 0.116],
-        [s * 0.04, 0.038, 0.098],
-        [s * 0.072, 0.056, 0.062],
-      ],
-      0.0028,
-      8,
-      5,
-    )
+    // Eyeball seated INSIDE the carved orbital socket (natural shaded sclera + dark iris with Phong catchlight)
+    const ex = s * 0.0305,
+      ey = 0.1005,
+      ez = 0.0915
+    ball(head, 0xc7beb2, ex, ey, ez, 0.0125, 0.0052, 0.006, 12).rotation.z = s * 0.1
+    ball(head, eyeIris, ex, ey, ez + 0.0044, 0.0052, 0.0045, 0.003, 12)
+
+    // Upper Eyelid: curved almond ribbon hugging eyeball & tucking smoothly into orbital corners
+    grid(head, skinShade, 8, 2, (u, v) => {
+      const a = s * (0.17 + u * 0.32)
+      const arch = Math.sin(u * PI)
+      const y = 0.1012 + (0.0038 + 0.0042 * v) * arch + (u - 0.5) * 0.0018
+      const p = facePt(a, y, 0.0022 + 0.0018 * arch * (1 - v * 0.5))
+      return p
+    })
+    // Lower Eyelid: subtle rim tucking smoothly into the lower socket
+    grid(head, skin, 8, 2, (u, v) => {
+      const a = s * (0.18 + u * 0.3)
+      const arch = Math.sin(u * PI)
+      const y = 0.0992 - (0.0032 + 0.003 * v) * arch + (u - 0.5) * 0.0014
+      return facePt(a, y, 0.0016 + 0.0012 * arch * (1 - v * 0.5))
+    })
+
+    // Natural Tapered Eyebrow (full at inner brow, tapering smoothly to a fine point at outer brow tail!)
+    grid(head, hair, 10, 2, (u, v) => {
+      const a = s * (0.11 + u * 0.44)
+      const arch = Math.sin(Math.pow(u, 0.85) * PI)
+      // Taper thickness smoothly to 0 at the outer tail (u -> 1) and softly rounded at inner start (u -> 0)
+      const taper = Math.pow(1 - u, 0.92) * Math.min(1, u * 5.5 + 0.25)
+      const halfH = 0.0034 * taper + 0.0004
+      const yCenter = 0.1145 + 0.0055 * u + 0.0028 * arch
+      const y = yCenter + (v - 0.5) * 2 * halfH
+      return facePt(a, y, 0.0018)
+    })
+
+    // Ears
+    ball(head, skinShade, s * 0.084, 0.094, 0.002, 0.009, 0.023, 0.013, 8)
   }
+
+  // Contoured Iron Half-Mask (连续贴合鼻梁与颧面的半面甲 — built directly over facePt!)
+  const maskTop = (a) => {
+    const absA = Math.abs(a)
+    // Peaks gracefully up the nasal bridge (y=0.091 at a=0), dips cleanly below eye sockets, sweeps over cheekbones
+    const nosePeak = 0.015 * Math.exp(-Math.pow(a / 0.17, 2))
+    const cheekSweep = 0.009 * Math.exp(-Math.pow((absA - 0.68) / 0.32, 2))
+    return 0.076 + nosePeak + cheekSweep
+  }
+  grid(head, iron, 24, 10, (u, v) => {
+    const a = (u - 0.5) * PI * 1.04
+    const yTop = maskTop(a)
+    const yBot = -0.018 + 0.03 * Math.pow(Math.abs(a) / (PI * 0.52), 1.6)
+    const y = yBot + v * (yTop - yBot)
+    // Crisp subtle center ridge down the nasal/chin line
+    const ridge = 0.0028 * Math.exp(-Math.pow(a / 0.11, 2)) * (0.4 + 0.6 * v)
+    return facePt(a, y, 0.0038 + ridge)
+  })
+  // Beveled steel upper rim & muted bronze lower cheek trim hugging the exact mask contour
+  grid(head, steel, 24, 1, (u, v) => {
+    const a = (u - 0.5) * PI * 1.04
+    const y = maskTop(a) - v * 0.0055
+    return facePt(a, y, 0.0052)
+  })
+  grid(head, bronze, 20, 1, (u, v) => {
+    const a = (u - 0.5) * PI * 0.96
+    const y = maskTop(a) - 0.028 - v * 0.004
+    return facePt(a, y, 0.005)
+  })
 
   // Layered Natural Hair (neat back warrior tie + nape hair + slim cheek locks, no sausage rods)
   ball(head, hair, 0, 0.128, -0.108, 0.044, 0.048, 0.042, 10) // tied hair bun
