@@ -9,6 +9,8 @@
 - `03-character-details/`：四位角色首轮细节图
 - `04-young-swordsman-details/`：青年侠客补充细节图
 - `05-sword-details/`：青年侠客佩剑与剑鞘细节图
+- `06-young-swordsman-poses/`：青年侠客走 / 跑 / 跳 / 挥剑 / 腾空单姿态图；`frames/` 下为五个动作各 4 张连续关键帧
+- `tree-refs/`：红色乔木树皮、树叶、树根与整体树形质感参考图
 
 ## 分支范围
 
