@@ -1,0 +1,12 @@
+node_modules/
+outputs/
+*.mp4
+*.zip
+*.log
+*.blend
+*.blend1
+*.jpg
+*.jpeg
+*.png
+.DS_Store
+Thumbs.db

@@ -1,0 +1,10 @@
+{
+  "name": "shuangdu-repo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "install:src": "npm --prefix src ci",
+    "build": "npm --prefix src run build",
+    "test": "npm --prefix src test"
+  }
+}
