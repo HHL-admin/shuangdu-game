@@ -1,23 +1,23 @@
 {
-  "model": "ShenYan_H25 V4 (Sculpted Wuxia Head & Swept-Back Fine Hair + H2.5 Body)",
-  "bytes": 19790940,
-  "sha256": "92030226b5aed2d25c0bbf5d2ffeefe759563c8635f1bbde7f4015e9de5c4533",
+  "model": "ShenYan_H25 V7 (Tripo H2.5 High-Likeness Head + Tripo H2.5 Vein/Tendon Hands + Grounded Boots + 90-Bone Rig)",
+  "bytes": 26333864,
+  "sha256": "65b5f5b0a6a07dc26908be33a68b9585fa33b88e64381ae71c50adb127bec67e",
   "nodes": 100,
   "meshes": 9,
   "bones": 90,
   "animations": 0,
-  "vertices": 267113,
-  "triangles": 476586,
+  "vertices": 169151,
+  "triangles": 270698,
   "weight_sum_max_error": 1.7881393432617188e-07,
   "bounds_m": [
     [
-      -0.32862138748168945,
+      -0.3305567502975464,
       -6.366585148498416e-05,
       -0.3483322560787201
     ],
     [
       0.35245805978775024,
-      1.8020435571670532,
+      1.7868081331253052,
       0.24908146262168884
     ]
   ],
@@ -25,8 +25,8 @@
   "forward": "+Z",
   "reimport": "PASS",
   "weapon_draw_test_m": [
-    0.7599995579020256,
-    0.7599995382952229,
+    0.7600002612957379,
+    0.7600003201160886,
     0.0
   ]
 }
